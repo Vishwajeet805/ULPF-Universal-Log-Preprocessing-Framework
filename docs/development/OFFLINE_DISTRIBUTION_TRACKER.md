@@ -68,3 +68,9 @@ Cloud Browser, synthetic demo data only. No deployment configuration or producti
 - Two initial implementation test failures were fixed: unsupported TestClient constructor auth argument, and seeded files inheriting read-only directory permissions.
 - Browser smoke: not completed; Playwright Chromium binary absent, system Chromium wrapper missing its binary, and browser download returned HTTP 403. Live browser observations above are from the actual production website, not a preview of this branch.
 - Windows CI and actual offline package are unverified; no production change made.
+
+## CI and preview follow-up
+
+- Draft PR #3 created, feature branch commit 72204f6d50586e4727b00542ca6f140a441b19f2; local and remote trees matched.
+- Ubuntu CI passed. Windows CI installed dependencies, passed tests, built bundled ZIP and passed runtime imports. Smoke reached localhost health and parser registration, but duplicate instance start failed with PermissionError reading the already-locked byte. Fixed launcher to acquire byte-range lock without reading it; rerun required.
+- Preview deployment dpl_6hJyW8rfBTMSMfSef1ULWyZJMAet reached READY. Deployed runtime files from candidate source, no production alias assigned. Preview URL: https://logunifyer-ulpf-acds24t6i-shaurya926s-projects.vercel.app/.

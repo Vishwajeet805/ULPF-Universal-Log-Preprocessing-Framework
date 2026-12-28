@@ -33,10 +33,7 @@ def main() -> int:
         return 0
 
     with lock_path.open("a+b") as lock:
-        lock.seek(0)
-        if not lock.read(1):
-            lock.write(b"0")
-            lock.flush()
+        # Windows permits locking beyond EOF. Do not read a potentially locked byte.
         lock.seek(0)
         try:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
