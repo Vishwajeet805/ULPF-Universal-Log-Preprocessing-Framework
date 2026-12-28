@@ -11,15 +11,15 @@ One schema. Any supported perimeter device. Zero forensic data loss.
 
 - Source code: full prototype in this ZIP.
 - README: `README.md`.
-- Architecture document: `docs/architecture.md`.
-- Schema note: `docs/schema.md`.
-- Demo script: `docs/demo_script.md`.
-- Judge Q&A: `docs/judge_qna.md`.
-- Claim audit: `docs/claim_audit.md`.
-- Dataset/source notes: `docs/dataset_source_notes.md`.
+- Architecture document: `docs/architecture/architecture.md`.
+- Schema note: `docs/architecture/schema.md`.
+- Demo script: `docs/demo/demo_script.md`.
+- Judge Q&A: `docs/demo/judge_qna.md`.
+- Claim audit: `docs/validation/claim_audit.md`.
+- Dataset/source notes: `docs/datasets/dataset_source_notes.md`.
 - Benchmark/test reports: `reports/`.
 - Technical presentation: `pitch/ULPF_SIH_Technical_Pitch.pptx`.
-- Demo video storyboard: `pitch/demo_video_storyboard.md`.
+- Demo video storyboard: `docs/demo/demo_video_storyboard.md`.
 
 ## Fill before final submission
 
