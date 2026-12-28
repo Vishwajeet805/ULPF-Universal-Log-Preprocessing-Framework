@@ -19,6 +19,7 @@ from .pipeline import CoreEngine
 from .registry import PluginRegistry, evaluate_detection_rules
 from .storage import SQLiteStore
 from .security import SecurityLimits, RequestGuard
+from .runtime import resolve_runtime
 
 
 class PasteRequest(BaseModel):
@@ -59,6 +60,15 @@ class DraftRegisterRequest(BaseModel):
     fixtures: list[str] | None = Field(default=None, max_length=100)
 
 
+class HostedDraftTestRequest(DraftTestRequest):
+    draft: OnboardingDraftRequest
+
+
+class HostedRegistrationRequest(DraftRegisterRequest):
+    draft: OnboardingDraftRequest
+    draft_id: str | None = Field(default=None, max_length=100)
+
+
 class OnboardingFixtureValidationRequest(BaseModel):
     payloads: list[str] = Field(min_length=1, max_length=100)
     mappings: dict[str, str]
@@ -74,12 +84,9 @@ class VersionCreateRequest(BaseModel):
 
 def create_app(db_path: str | None = None, plugin_root: str | None = None) -> FastAPI:
     package_root = Path(__file__).resolve().parent.parent
-    default_db_path = "/tmp/ulpf.db" if os.getenv("VERCEL") else str(package_root / "data" / "ulpf.db")
-    db_path = db_path or os.getenv("ULPF_DB_PATH", default_db_path)
-    plugin_root = plugin_root or os.getenv("ULPF_PLUGIN_DIR", str(package_root / "plugins"))
-
-    store = SQLiteStore(db_path)
-    registry = PluginRegistry(plugin_root)
+    runtime = resolve_runtime(package_root, db_path, plugin_root)
+    store = SQLiteStore(runtime.db)
+    registry = PluginRegistry(runtime.plugins)
     engine = CoreEngine(store, registry)
     security_limits = SecurityLimits.from_env()
     static_dir = Path(__file__).resolve().parent / "static"
@@ -102,6 +109,7 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
             for error in exc.errors()
         ]})
 
+    app.state.runtime = runtime
     app.state.store = store
     app.state.registry = registry
     app.state.engine = engine
@@ -120,6 +128,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
             "plugins": len(registry.plugins),
             "phase": 5,
             "offline_core": True,
+            "runtime_mode": runtime.mode,
+            "temporary_state": runtime.temporary,
             "authoring_assistance": "RULE_BASED_OFFLINE",
             "ai_required": False,
             "security_limits": {
@@ -477,17 +487,23 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
                 "authoring_mode": "RULE_BASED_OFFLINE",
             },
         )
-        return result
+        return {**result, "analysis": preview["analysis"]}
 
     @app.get("/api/v1/onboarding/drafts")
     def onboarding_drafts(limit: int = Query(50, ge=1, le=200)) -> list[dict[str, object]]:
         return store.list_onboarding_drafts(limit)
 
+    def missing_draft():
+        return HTTPException(status_code=404, detail=(
+            "Draft unavailable in this hosted runtime. Temporary state may have expired or been routed to another instance. Recreate the draft or use the offline application."
+            if runtime.temporary else "draft not found"
+        ))
+
     @app.get("/api/v1/onboarding/drafts/{draft_id}")
     def get_onboarding_draft(draft_id: str) -> dict[str, object]:
         draft = store.get_onboarding_draft(draft_id)
         if not draft:
-            raise HTTPException(status_code=404, detail="draft not found")
+            raise missing_draft()
         return draft
 
     def draft_detection(draft, submitted):
@@ -504,7 +520,7 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     def test_onboarding_draft(draft_id: str, body: DraftTestRequest) -> dict[str, object]:
         draft = store.get_onboarding_draft(draft_id)
         if not draft:
-            raise HTTPException(status_code=404, detail="draft not found")
+            raise missing_draft()
         try:
             security_limits.validate_payload(body.payload)
         except SecurityError as exc:
@@ -526,7 +542,7 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
         with registry.lock:
             draft = store.get_onboarding_draft(draft_id)
             if not draft:
-                raise HTTPException(status_code=404, detail="draft not found")
+                raise missing_draft()
             if draft["status"] == "REGISTERED":
                 raise HTTPException(status_code=409, detail="draft already registered")
             plugin_id = draft["plugin_id"]
@@ -565,6 +581,50 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
             store.record_audit(actor="local_operator", action="PARSER_REGISTERED", object_type="plugin",
                                object_id=plugin_id, details={"draft_id": draft_id, "source": "onboarding_draft"})
             return registry.plugin_summary(plugin_id)
+
+    def hosted_only():
+        if not runtime.temporary:
+            raise HTTPException(status_code=404, detail="hosted demo endpoint is unavailable offline")
+
+    def hosted_draft(body, draft_id=None):
+        candidate = store.get_onboarding_draft(draft_id) if draft_id else None
+        fields = ("plugin_id", "vendor", "product", "payload", "mappings")
+        if candidate and candidate["status"] != "REGISTERED" and all(candidate[k] == getattr(body, k) for k in fields):
+            return candidate["draft_id"]
+        return save_onboarding_draft(body)["draft_id"]
+
+    @app.post("/api/v1/onboarding/demo/test")
+    def hosted_test(body: HostedDraftTestRequest) -> dict[str, object]:
+        hosted_only()
+        # Preview and validate from submitted inputs, never trust client analysis.
+        try:
+            security_limits.validate_payload(body.draft.payload)
+            security_limits.validate_payload(body.payload)
+            preview = preview_mapping(payload=body.draft.payload, mappings=body.draft.mappings,
+                                      vendor=body.draft.vendor, product=body.draft.product,
+                                      plugin_id=body.draft.plugin_id)
+            rules = draft_detection({"analysis": preview["analysis"], "plugin_id": body.draft.plugin_id}, body.detection_rules)
+            detection = evaluate_detection_rules(rules, body.payload, plugin_id=body.draft.plugin_id)
+            mapped, warnings = validate_configured_sample(body.payload, preview["draft_mapping_config"])
+            return {"detection": detection, "normalized_preview": mapped,
+                    "validation": {"ready_for_plugin_review": not warnings, "warnings": warnings}}
+        except SecurityError as exc:
+            raise HTTPException(status_code=400 if isinstance(exc, InvalidPayloadError) else 413, detail=str(exc)) from exc
+        except ContractError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/v1/onboarding/demo/register-and-verify")
+    def hosted_register(body: HostedRegistrationRequest) -> dict[str, object]:
+        hosted_only()
+        # Both registration and proof run in a single request and runtime.
+        with registry.lock:
+            draft_id = hosted_draft(body.draft, body.draft_id)
+            plugin = register_onboarding_draft(draft_id, DraftRegisterRequest(
+                detection_rules=body.detection_rules, fixtures=body.fixtures))
+            result = engine.process(body.draft.payload).model_dump(mode="json")
+            return {"plugin": plugin, "verification": result,
+                    "verified": result["status"] == "STORED" and result.get("plugin_id") == body.draft.plugin_id,
+                    "temporary": True}
 
     return app
 

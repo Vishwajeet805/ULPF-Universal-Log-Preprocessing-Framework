@@ -18,7 +18,7 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             time.sleep(.2)
         else: raise RuntimeError('Local ULPF server did not become ready')
         with sync_playwright() as p:
-            browser=p.chromium.launch()
+            browser=p.chromium.launch(executable_path=os.environ.get("ULPF_CHROMIUM_PATH") or None)
             page=browser.new_page(viewport={'width':1440,'height':900})
             errors=[]; page.on('pageerror',lambda e:errors.append(str(e)))
             page.goto(url)

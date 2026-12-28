@@ -18,11 +18,16 @@ This index organizes existing documentation. Historical phase records and roadma
 
 ## Development
 
+- [Offline distribution development tracker](development/OFFLINE_DISTRIBUTION_TRACKER.md)
+
 - [MINOR PROJECT HARDENING](development/MINOR_PROJECT_HARDENING.md)
 - [QUICKSTART VERSION MANAGEMENT](development/QUICKSTART_VERSION_MANAGEMENT.md)
 - [VERSION MANAGEMENT IMPLEMENTATION](development/VERSION_MANAGEMENT_IMPLEMENTATION.md)
 
 ## Deployment
+
+- [Windows offline distribution](deployment/OFFLINE_WINDOWS.md)
+- [Vercel demo mode](deployment/VERCEL_DEMO.md)
 
 - [AIRGAP RUNBOOK](deployment/AIRGAP_RUNBOOK.md)
 
