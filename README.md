@@ -8,7 +8,11 @@ Developed as part of **Smart India Hackathon 2026**.
 
 ---
 
-## 🚀 Overview
+### Documentation
+
+Start with the [ULPF documentation index](docs/README.md) for architecture, setup, development, validation, roadmap and historical records.
+
+# 🚀 Overview
 
 Modern organizations generate logs from almost every component of their infrastructure:
 
@@ -350,7 +354,7 @@ ULPF can be deployed on:
 
 The prototype may be hosted on **Vercel** for easier demonstration and accessibility.
 
-For the Minor Project hardening build and local run/test instructions, see [Minor Project–I engineering hardening](docs/MINOR_PROJECT_HARDENING.md). Vercel uses temporary SQLite storage, not durable production persistence. Set `ULPF_OPERATOR_PASSWORD` before exposing the hosted prototype, use HTTPS, and restrict it to synthetic data.
+For the Minor Project hardening build and local run/test instructions, see [Minor Project–I engineering hardening](docs/development/MINOR_PROJECT_HARDENING.md). Vercel uses temporary SQLite storage, not durable production persistence. Set `ULPF_OPERATOR_PASSWORD` before exposing the hosted prototype, use HTTPS, and restrict it to synthetic data.
 
 However:
 
@@ -793,11 +797,11 @@ ULPF-Final-Prototype/
 ## 1. Clone Repository
 
 ```bash
-git clone https://github.com/Shaurya926/ULPF-Final-Prototype.git
+git clone https://github.com/Vishwajeet805/ULPF-Universal-Log-Preprocessing-Framework.git
 ```
 
 ```bash
-cd ULPF-Final-Prototype
+cd ULPF-Universal-Log-Preprocessing-Framework
 ```
 
 ---

@@ -73,7 +73,7 @@ These numbers are a **single-process deterministic engine + SQLite prototype bas
 
 ## Scale architecture
 
-`architecture/SCALE_ARCHITECTURE.md` records the intended topology:
+`docs/architecture/SCALE_ARCHITECTURE.md` records the intended topology:
 
 `Ingress → bounded queue → stateless workers → normalized output`
 
@@ -99,7 +99,7 @@ Docker packaging is included:
 - persistent `ulpf_data` volume;
 - non-root container user;
 - environment-based limits/configuration;
-- `AIRGAP_RUNBOOK.md` with `docker compose up --no-build` workflow.
+- `docs/deployment/AIRGAP_RUNBOOK.md` with `docker compose up --no-build` workflow.
 
 **Build-environment limitation:** no Docker/Podman-compatible runtime is installed in the current execution environment, so an actual container launch could not be executed here. The repository therefore distinguishes the passing process-level air-gap proof from the container-host verification that the team must run on a machine with Docker.
 

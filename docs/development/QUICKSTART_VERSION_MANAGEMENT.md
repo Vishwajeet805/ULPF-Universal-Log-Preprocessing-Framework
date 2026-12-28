@@ -326,7 +326,7 @@ POST /api/v1/plugins/fortigate/versions/1.0.1/activate
 ## Support
 
 For issues or questions:
-1. Check implementation guide: `VERSION_MANAGEMENT_IMPLEMENTATION.md`
+1. Check implementation guide: `docs/development/VERSION_MANAGEMENT_IMPLEMENTATION.md`
 2. Review test cases: `tests/test_version_management.py`
 3. Check API responses for error details
 4. Inspect audit log for operation history
