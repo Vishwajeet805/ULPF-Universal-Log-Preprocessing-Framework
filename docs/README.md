@@ -19,6 +19,7 @@ This index organizes existing documentation. Historical phase records and roadma
 ## Development
 
 - [Offline distribution development tracker](development/OFFLINE_DISTRIBUTION_TRACKER.md)
+- [Offline candidate release notes](development/OFFLINE_CANDIDATE_RELEASE_NOTES.md)
 
 - [MINOR PROJECT HARDENING](development/MINOR_PROJECT_HARDENING.md)
 - [QUICKSTART VERSION MANAGEMENT](development/QUICKSTART_VERSION_MANAGEMENT.md)
