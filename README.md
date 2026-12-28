@@ -1126,3 +1126,12 @@ It should not yet be considered a production-ready replacement for enterprise lo
 If you find this project useful, consider starring the repository.
 
 > **ULPF — Transforming heterogeneous logs into standardized, traceable and actionable security events.**
+
+
+## Offline distribution and hosted demo candidate
+
+- [Windows offline distribution](docs/deployment/OFFLINE_WINDOWS.md)
+- [Vercel demo mode](docs/deployment/VERCEL_DEMO.md)
+- [Development tracker and verification gates](docs/development/OFFLINE_DISTRIBUTION_TRACKER.md)
+
+The Windows build is a candidate until automated and clean-machine tests have passed. The hosted demo uses temporary state; offline is the persistent product.

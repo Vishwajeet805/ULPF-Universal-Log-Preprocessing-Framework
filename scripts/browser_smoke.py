@@ -18,9 +18,12 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             time.sleep(.2)
         else: raise RuntimeError('Local ULPF server did not become ready')
         with sync_playwright() as p:
-            browser=p.chromium.launch()
+            browser=p.chromium.launch(executable_path=os.environ.get("ULPF_CHROMIUM_PATH") or None)
             page=browser.new_page(viewport={'width':1440,'height':900})
-            errors=[]; page.on('pageerror',lambda e:errors.append(str(e)))
+            errors=[]; failed=[]
+            page.on('pageerror',lambda e:errors.append(str(e)))
+            page.on('requestfailed',lambda req:failed.append(req.url))
+            page.on('response',lambda res:failed.append(f'{res.status} {res.url}') if res.status >= 400 else None)
             page.goto(url)
             expect(page.locator('#m-plugins')).to_have_text('5')
             page.locator('#judge-demo').click()
@@ -46,6 +49,21 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             expect(page.locator('#mapping-body tr').first).to_be_visible()
             page.locator('#preview-mapping').click()
             expect(page.locator('#preview-status')).to_have_text('Ready for review')
+            sample=page.locator('#unknown-payload').input_value()
+            page.locator('#save-draft').click()
+            expect(page.locator('#toast')).to_contain_text('saved')
+            page.locator('[data-screen="registry"]').click()
+            page.locator('.review-draft').first.click()
+            expect(page.locator('#draft-review-panel')).to_be_visible()
+            page.locator('#draft-test-payload').fill(sample)
+            page.locator('#draft-test-btn').click()
+            expect(page.locator('#draft-test-result')).to_contain_text('MATCH — mapping also valid')
+            page.locator('#draft-register-btn').click()
+            expect(page.locator('.plugin-card').filter(has_text='mystery_appliance')).to_be_visible()
+            page.locator('[data-screen="ingestion"]').click()
+            page.locator('#ingest-text').fill(sample)
+            page.locator('#process-paste').click()
+            expect(page.locator('#batch-summary')).to_have_text('1 stored · 0 quarantined')
             snapshots=[]
             for width,height in [(1440,900),(390,844)]:
                 page.set_viewport_size({'width':width,'height':height})
@@ -54,8 +72,9 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
                     page.wait_for_timeout(150)
                     data=page.evaluate('() => ({scroll: document.documentElement.scrollWidth, viewport: innerWidth})')
                     snapshots.append([width,screen,data])
-            print(json.dumps({'workflow':'PASS', 'page_errors': errors,'viewports':snapshots},indent=2))
+            print(json.dumps({'workflow':'PASS', 'page_errors': errors,'failed_requests':failed,'viewports':snapshots},indent=2))
             assert not errors
+            assert not failed, failed
             assert all(item[2]['scroll'] <= item[2]['viewport']+1 for item in snapshots), 'Document overflows viewport; inspect individual screens'
             browser.close()
     finally:

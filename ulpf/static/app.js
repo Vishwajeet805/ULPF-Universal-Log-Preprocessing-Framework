@@ -219,7 +219,7 @@ async function runPreview(save=false) {
   const payload=$('unknown-payload').value; if(!payload.trim()) return toast('Unknown payload is empty.',true);
   const body={payload,mappings:collectMappings(),vendor:$('draft-vendor').value.trim()||'Unknown',product:$('draft-product').value.trim()||'Unknown',plugin_id:$('draft-plugin').value.trim()||'draft_plugin'};
   try {
-    if(save){const d=await api('/api/v1/onboarding/drafts',{method:'POST',body:JSON.stringify(body)}); toast(`Draft ${d.draft_id} saved. Auto-activated: ${d.auto_activated}.`); await loadUnknownState(); return;}
+    if(save){const d=await api('/api/v1/onboarding/drafts',{method:'POST',body:JSON.stringify(body)}); state.lastSavedDraft = d.draft_id; state.cachedDraft = {...body, ...d, analysis: d.analysis || state.analysis || {}}; toast(`Draft ${d.draft_id} saved. Auto-activated: ${d.auto_activated}.`); await loadUnknownState(); return;}
     const d=await api('/api/v1/onboarding/preview',{method:'POST',body:JSON.stringify(body)}); $('preview-json').textContent=pretty(d.normalized_preview); const ok=d.validation.ready_for_plugin_review; $('preview-status').textContent=ok?'Ready for review':'Needs mapping'; $('preview-status').className=`badge ${ok?'':'warning'}`; if(d.validation.missing_recommended_fields.length) toast(`Preview: missing ${d.validation.missing_recommended_fields.join(', ')}`); else if(d.validation.warnings.length) toast(d.validation.warnings.join('; '), true); else toast('Preview generated. Draft still requires human review.');
   } catch(e){toast(`Preview failed: ${e.message}`,true);}
 }
@@ -231,6 +231,10 @@ async function loadDrafts() {
   try {
     const drafts = await api('/api/v1/onboarding/drafts?limit=20');
     const pending = drafts.filter(d => d.status !== 'REGISTERED');
+    if (state.temporary && state.cachedDraft && !drafts.some(d => d.draft_id === state.cachedDraft.draft_id)) pending.unshift(state.cachedDraft);
+    if (state.temporary && state.lastSavedDraft && !drafts.some(d => d.draft_id === state.lastSavedDraft)) {
+      $('drafts-empty').textContent = 'The saved draft is unavailable in this runtime. Return to onboarding and recreate it, or use the offline app.';
+    } else { $('drafts-empty').textContent = 'No drafts waiting for review — onboard an unknown log to start one.'; }
     const el = $('drafts-grid');
     $('drafts-empty').style.display = pending.length ? 'none' : 'block';
     el.innerHTML = pending.map(d => `<article class="plugin-card draft-card"><div class="plugin-top"><div><h4>${esc(d.vendor)} · ${esc(d.product)}</h4><p>${esc(d.plugin_id)}</p></div><span class="badge warning">${esc(d.status.replace(/_/g,' '))}</span></div><div class="button-row"><button class="button small review-draft" data-draft="${esc(d.draft_id)}">Review &amp; register</button></div></article>`).join('');
@@ -246,7 +250,8 @@ function currentDetectionRules() {
 
 async function openDraftReview(draftId) {
   try {
-    const d = await api(`/api/v1/onboarding/drafts/${draftId}`);
+    const cached = state.temporary && state.cachedDraft?.draft_id === draftId ? state.cachedDraft : null;
+    const d = cached || await api(`/api/v1/onboarding/drafts/${draftId}`);
     state.currentDraft = d;
     $('draft-review-title').textContent = `${d.vendor} · ${d.product} — ${d.plugin_id}`;
     const fields = d.analysis.fields || {};
@@ -267,7 +272,8 @@ $('draft-test-btn').addEventListener('click', async () => {
   if (!payload.trim()) return toast('Paste a log to test the draft against.', true);
   try {
     const body = { payload, detection_rules: currentDetectionRules() };
-    const d = await api(`/api/v1/onboarding/drafts/${draft.draft_id}/test`, {method:'POST', body: JSON.stringify(body)});
+    const hostedBody = state.temporary ? {...body, draft: {payload:draft.payload,mappings:draft.mappings,vendor:draft.vendor,product:draft.product,plugin_id:draft.plugin_id}} : body;
+    const d = await api(state.temporary ? '/api/v1/onboarding/demo/test' : `/api/v1/onboarding/drafts/${draft.draft_id}/test`, {method:'POST', body: JSON.stringify(hostedBody)});
     const verdict = !d.detection.matched ? 'NO MATCH — detection rules need adjusting' : d.validation.ready_for_plugin_review ? 'MATCH — mapping also valid' : 'MATCH — mapping needs correction';
     $('draft-test-result').textContent = `${verdict}\n${(d.validation.warnings || []).join('\n')}\n\n${pretty(d.normalized_preview)}`;
   } catch (e) { toast(`Test failed: ${e.message}`, true); }
@@ -278,9 +284,15 @@ $('draft-register-btn').addEventListener('click', async () => {
   if ($('draft-register-btn').disabled) return;
   $('draft-register-btn').disabled = true;
   try {
-    const body = { detection_rules: currentDetectionRules() };
-    const d = await api(`/api/v1/onboarding/drafts/${draft.draft_id}/register`, {method:'POST', body: JSON.stringify(body)});
-    toast(`${d.id} registered — now live in the active registry, no restart needed.`);
+    const body = { detection_rules: currentDetectionRules(), fixtures: $('draft-test-payload').value.trim() ? [$('draft-test-payload').value] : [] };
+    if (state.temporary) {
+      const result = await api('/api/v1/onboarding/demo/register-and-verify', {method:'POST', body: JSON.stringify({...body, draft_id:draft.draft_id,draft:{payload:draft.payload,mappings:draft.mappings,vendor:draft.vendor,product:draft.product,plugin_id:draft.plugin_id}})});
+      if (state.cachedDraft?.draft_id === draft.draft_id) { state.cachedDraft = null; state.lastSavedDraft = null; }
+      toast(result.verified ? `${result.plugin.id} registered and verified in this request. Temporary only.` : 'Registered, but verification did not select the new parser.', !result.verified);
+    } else {
+      const d = await api(`/api/v1/onboarding/drafts/${draft.draft_id}/register`, {method:'POST', body: JSON.stringify(body)});
+      toast(`${d.id} registered — now live in the active registry, no restart needed.`);
+    }
     $('draft-review-panel').classList.add('hidden');
     loadRegistry(); loadDrafts(); loadOverview();
   } catch (e) { toast(`Register failed: ${e.message}`, true); }
@@ -288,3 +300,16 @@ $('draft-register-btn').addEventListener('click', async () => {
 });
 
 loadOverview();
+
+async function loadRuntimeNotice() {
+  try {
+    const health = await api('/health');
+    state.temporary = health.temporary_state === true;
+    if (state.temporary) {
+      const notice = $('runtime-notice');
+      notice.textContent = 'Hosted demo: events, drafts and custom parsers are temporary. They may disappear between requests, on cold starts or redeployments. Use synthetic logs only; use the offline application for permanent storage.';
+      notice.hidden = false;
+    }
+  } catch (_) { /* Health failures are surfaced by the existing dashboard requests. */ }
+}
+loadRuntimeNotice();
