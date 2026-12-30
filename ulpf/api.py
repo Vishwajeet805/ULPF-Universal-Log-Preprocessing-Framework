@@ -290,22 +290,61 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
 
     @app.post("/api/v1/ingest/file")
     async def ingest_file(
-        request: Request,
+        request: Request, response: Response,
         split_lines: bool = Query(True, description="Treat each non-empty line as an event"),
     ) -> list[dict[str, object]]:
         body = await request.body()
-        try:
-            security_limits.validate_file_bytes(body)
-        except SecurityError as exc:
-            raise HTTPException(status_code=400 if isinstance(exc, InvalidPayloadError) else 413, detail=str(exc)) from exc
-        try:
-            text = body.decode("utf-8")
-        except UnicodeDecodeError as exc:
-            raise HTTPException(status_code=400, detail="file body must be UTF-8 text") from exc
-        payloads = [line for line in text.splitlines() if line.strip()] if split_lines else [text]
-        if not text.strip() or not payloads:
-            raise HTTPException(status_code=400, detail="no log events found")
-        return [item.model_dump(mode="json") for item in await run_in_threadpool(_record, "file", payloads)]
+
+        def process_file():
+            started = time.perf_counter()
+            try:
+                file_id, results = engine.process_file(body, split_lines=split_lines)
+            except SecurityError as exc:
+                raise HTTPException(status_code=400 if isinstance(exc, InvalidPayloadError) else 413, detail=str(exc)) from exc
+            store.record_processing_metric(source="file", batch_size=len(results),
+                                           elapsed_ms=(time.perf_counter() - started) * 1000)
+            return file_id, results
+
+        file_id, results = await run_in_threadpool(process_file)
+        response.headers["X-ULPF-File-ID"] = file_id
+        return [item.model_dump(mode="json") for item in results]
+
+    @app.get("/api/v1/evidence/files")
+    def evidence_files(limit: int = Query(100, ge=1, le=1000)) -> list[dict[str, object]]:
+        return store.list_file_evidence(limit=limit)
+
+    @app.get("/api/v1/evidence/files/{file_id}")
+    def evidence_file(file_id: str) -> dict[str, object]:
+        evidence = store.read_file_evidence(file_id)
+        if evidence is None:
+            raise HTTPException(status_code=404, detail="file evidence not found")
+        return evidence[0]
+
+    @app.get("/api/v1/evidence/files/{file_id}/frames")
+    def evidence_frames(file_id: str, limit: int = Query(100, ge=1, le=1000),
+                        offset: int = Query(0, ge=0)) -> list[dict[str, object]]:
+        frames = store.list_file_frames(file_id, limit=limit, offset=offset)
+        if frames is None:
+            raise HTTPException(status_code=404, detail="file evidence not found")
+        return frames
+
+    @app.get("/api/v1/evidence/files/{file_id}/content")
+    def evidence_content(file_id: str) -> Response:
+        evidence = store.read_file_evidence(file_id)
+        if evidence is None:
+            raise HTTPException(status_code=404, detail="file evidence not found")
+        metadata, content = evidence
+        if not metadata["integrity_ok"]:
+            raise HTTPException(status_code=409, detail="file evidence integrity mismatch")
+        return Response(content=content, media_type="application/octet-stream", headers={
+            "Content-Disposition": "attachment; filename=ulpf-original.log",
+            "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+        })
+
+    @app.get("/api/v1/evidence/pending")
+    def evidence_pending(limit: int = Query(100, ge=1, le=1000),
+                         offset: int = Query(0, ge=0)) -> list[dict[str, object]]:
+        return store.list_pending(limit=limit, offset=offset)
 
     @app.get("/api/v1/demo/datasets")
     def demo_datasets() -> list[dict[str, str]]:

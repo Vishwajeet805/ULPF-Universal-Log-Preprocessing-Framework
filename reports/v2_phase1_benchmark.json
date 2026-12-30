@@ -1,0 +1,247 @@
+{
+  "baseline_commit": "dcd7df7e79548ebfd01c97c5710a1242e810c38b",
+  "candidate": "feature/v2-baseline-evidence (pre-commit working tree)",
+  "scope": "synthetic local core benchmark; no HTTP, network, real customer logs, or production scale claim",
+  "measurements": {
+    "baseline_serial": {
+      "events_per_run": 500,
+      "batch_size": 1,
+      "run_count": 3,
+      "corpus": "datasets/judge_demo.log",
+      "corpus_sha256": "162c5027e3e763e35ab4c2b3983aa395d3a0cbaeebbe9e3ec50725ebfb1c9c17",
+      "corpus_event_count": 10,
+      "method": "fresh SQLite DB per run; repeated ordered synthetic corpus; timed core ingestion only",
+      "environment": {
+        "python": "3.12.16",
+        "sqlite": "3.55.0",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "logical_cpus": 9,
+        "sqlite_journal_mode": "delete",
+        "sqlite_synchronous": 2,
+        "dependencies": {
+          "fastapi": "0.128.2",
+          "pydantic": "2.13.4",
+          "PyYAML": "6.0.3"
+        }
+      },
+      "median_events_per_second": 402.27,
+      "runs": [
+        {
+          "run": 1,
+          "duration_seconds": 1.242946,
+          "events_per_second": 402.27,
+          "batch_latency_p50_ms": 2.302,
+          "batch_latency_p95_ms": 4.335,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        },
+        {
+          "run": 2,
+          "duration_seconds": 1.07971,
+          "events_per_second": 463.09,
+          "batch_latency_p50_ms": 1.98,
+          "batch_latency_p95_ms": 3.768,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        },
+        {
+          "run": 3,
+          "duration_seconds": 1.373091,
+          "events_per_second": 364.14,
+          "batch_latency_p50_ms": 2.453,
+          "batch_latency_p95_ms": 5.539,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        }
+      ]
+    },
+    "candidate_serial": {
+      "events_per_run": 500,
+      "batch_size": 1,
+      "run_count": 3,
+      "corpus": "datasets/judge_demo.log",
+      "corpus_sha256": "162c5027e3e763e35ab4c2b3983aa395d3a0cbaeebbe9e3ec50725ebfb1c9c17",
+      "corpus_event_count": 10,
+      "method": "fresh SQLite DB per run; repeated ordered synthetic corpus; timed core ingestion only",
+      "environment": {
+        "python": "3.12.16",
+        "sqlite": "3.55.0",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "logical_cpus": 9,
+        "sqlite_journal_mode": "delete",
+        "sqlite_synchronous": 2,
+        "dependencies": {
+          "fastapi": "0.128.2",
+          "pydantic": "2.13.4",
+          "PyYAML": "6.0.3"
+        }
+      },
+      "median_events_per_second": 485.97,
+      "runs": [
+        {
+          "run": 1,
+          "duration_seconds": 0.781497,
+          "events_per_second": 639.8,
+          "batch_latency_p50_ms": 1.351,
+          "batch_latency_p95_ms": 2.939,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        },
+        {
+          "run": 2,
+          "duration_seconds": 1.087933,
+          "events_per_second": 459.59,
+          "batch_latency_p50_ms": 1.493,
+          "batch_latency_p95_ms": 5.468,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        },
+        {
+          "run": 3,
+          "duration_seconds": 1.028868,
+          "events_per_second": 485.97,
+          "batch_latency_p50_ms": 1.589,
+          "batch_latency_p95_ms": 4.828,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        }
+      ]
+    },
+    "baseline_batch": {
+      "events_per_run": 500,
+      "batch_size": 100,
+      "run_count": 3,
+      "corpus": "datasets/judge_demo.log",
+      "corpus_sha256": "162c5027e3e763e35ab4c2b3983aa395d3a0cbaeebbe9e3ec50725ebfb1c9c17",
+      "corpus_event_count": 10,
+      "method": "fresh SQLite DB per run; repeated ordered synthetic corpus; timed core ingestion only",
+      "environment": {
+        "python": "3.12.16",
+        "sqlite": "3.55.0",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "logical_cpus": 9,
+        "sqlite_journal_mode": "delete",
+        "sqlite_synchronous": 2,
+        "dependencies": {
+          "fastapi": "0.128.2",
+          "pydantic": "2.13.4",
+          "PyYAML": "6.0.3"
+        }
+      },
+      "median_events_per_second": 391.02,
+      "runs": [
+        {
+          "run": 1,
+          "duration_seconds": 1.275302,
+          "events_per_second": 392.06,
+          "batch_latency_p50_ms": 256.519,
+          "batch_latency_p95_ms": 257.298,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        },
+        {
+          "run": 2,
+          "duration_seconds": 1.385984,
+          "events_per_second": 360.75,
+          "batch_latency_p50_ms": 261.902,
+          "batch_latency_p95_ms": 349.568,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        },
+        {
+          "run": 3,
+          "duration_seconds": 1.278698,
+          "events_per_second": 391.02,
+          "batch_latency_p50_ms": 263.879,
+          "batch_latency_p95_ms": 284.195,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        }
+      ]
+    },
+    "candidate_batch": {
+      "events_per_run": 500,
+      "batch_size": 100,
+      "run_count": 3,
+      "corpus": "datasets/judge_demo.log",
+      "corpus_sha256": "162c5027e3e763e35ab4c2b3983aa395d3a0cbaeebbe9e3ec50725ebfb1c9c17",
+      "corpus_event_count": 10,
+      "method": "fresh SQLite DB per run; repeated ordered synthetic corpus; timed core ingestion only",
+      "environment": {
+        "python": "3.12.16",
+        "sqlite": "3.55.0",
+        "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+        "logical_cpus": 9,
+        "sqlite_journal_mode": "delete",
+        "sqlite_synchronous": 2,
+        "dependencies": {
+          "fastapi": "0.128.2",
+          "pydantic": "2.13.4",
+          "PyYAML": "6.0.3"
+        }
+      },
+      "median_events_per_second": 2225.56,
+      "runs": [
+        {
+          "run": 1,
+          "duration_seconds": 0.240563,
+          "events_per_second": 2078.46,
+          "batch_latency_p50_ms": 46.763,
+          "batch_latency_p95_ms": 55.896,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        },
+        {
+          "run": 2,
+          "duration_seconds": 0.224663,
+          "events_per_second": 2225.56,
+          "batch_latency_p50_ms": 45.71,
+          "batch_latency_p95_ms": 48.779,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        },
+        {
+          "run": 3,
+          "duration_seconds": 0.212782,
+          "events_per_second": 2349.82,
+          "batch_latency_p50_ms": 42.49,
+          "batch_latency_p95_ms": 49.865,
+          "raw": 500,
+          "stored": 500,
+          "quarantined": 0,
+          "pending": 0
+        }
+      ]
+    }
+  },
+  "comparison": {
+    "serial": {
+      "speedup": 1.21
+    },
+    "batch": {
+      "speedup": 5.69
+    }
+  }
+}

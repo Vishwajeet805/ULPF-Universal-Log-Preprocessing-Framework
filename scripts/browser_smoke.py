@@ -64,6 +64,31 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             page.locator('#ingest-text').fill(sample)
             page.locator('#process-paste').click()
             expect(page.locator('#batch-summary')).to_have_text('1 stored · 0 quarantined')
+            # Verify that browser file selection archives original bytes, not
+            # the textarea's normalized newline representation.
+            exact = (ROOT/'plugins'/'fortigate'/'fixtures'/'allow.log').read_bytes().rstrip(b'\r\n') + b'\r\n\r\n'
+            page.locator('#file-input').set_input_files({'name':'exact.log','mimeType':'text/plain','buffer':exact})
+            expect(page.locator('#file-selection-note')).to_contain_text('original bytes will be archived')
+            with page.expect_response(lambda res: '/api/v1/ingest/file?' in res.url) as response:
+                page.locator('#process-batch').click()
+            receipt = response.value.headers['x-ulpf-file-id']
+            expect(page.locator('#file-selection-note')).to_contain_text(receipt)
+            expect(page.locator('#batch-summary')).to_have_text('1 stored · 0 quarantined')
+            page.locator('.inspect-result').first.click()
+            expect(page.locator('#file-evidence-panel')).to_be_visible()
+            expect(page.locator('#file-evidence-info')).to_contain_text('MATCH')
+            with page.expect_download() as download_info:
+                page.locator('#file-evidence-download').click()
+            assert Path(download_info.value.path()).read_bytes() == exact
+            # Editing the preview must not silently ingest the old selected file.
+            page.locator('[data-screen="ingestion"]').click()
+            page.locator('#ingest-text').fill(sample)
+            expect(page.locator('#file-selection-note')).to_have_text('')
+            with page.expect_response(lambda res: '/api/v1/ingest/paste' in res.url):
+                page.locator('#process-paste').click()
+            expect(page.locator('#batch-summary')).to_have_text('1 stored · 0 quarantined')
+            page.locator('.inspect-result').first.click()
+            expect(page.locator('#file-evidence-panel')).to_be_hidden()
             snapshots=[]
             for width,height in [(1440,900),(390,844)]:
                 page.set_viewport_size({'width':width,'height':height})

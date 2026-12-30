@@ -10,10 +10,10 @@ function toast(message, error=false) {
   const el = $('toast'); el.textContent = message; el.classList.toggle('error', error); el.classList.add('show');
   clearTimeout(window.__toast); window.__toast = setTimeout(() => el.classList.remove('show'), 3200);
 }
-async function api(url, options={}) {
+async function api(url, options={}, returnResponse=false) {
   const res = await fetch(url, {headers: {'Content-Type':'application/json', ...(options.headers || {})}, ...options});
   if (!res.ok) { let detail = `${res.status} ${res.statusText}`; try { detail = (await res.json()).detail || detail; } catch (_) {} if (Array.isArray(detail)) detail = detail.map(x => `${(x.loc || []).join('.')}: ${x.msg}`).join('; '); throw new Error(detail); }
-  return res.json();
+  return returnResponse ? res : res.json();
 }
 function switchScreen(name) {
   document.querySelectorAll('.screen').forEach(el => el.classList.toggle('active', el.id === `screen-${name}`));
@@ -36,7 +36,7 @@ function bars(containerId, data) {
 async function loadOverview() {
   try {
     const d = await api('/api/v1/overview');
-    $('m-total').textContent = d.total_events; $('m-parsed').textContent = d.parsed_events; $('m-failed').textContent = d.unknown_failed; $('m-plugins').textContent = d.active_plugins;
+    $('m-total').textContent = d.total_events; $('m-parsed').textContent = d.parsed_events; $('m-failed').textContent = d.unknown_failed; $('m-plugins').textContent = d.active_plugins; $('m-pending-note').textContent = `${d.pending_events || 0} pending · raw events preserved`;
     if (d.latest_throughput) {
       $('m-throughput').textContent = `${d.latest_throughput.events_per_sec.toFixed(1)} ev/s`;
       $('m-throughput-note').textContent = `${d.latest_throughput.batch_size} event(s) · ${d.latest_throughput.elapsed_ms.toFixed(1)} ms · local measurement`;
@@ -50,7 +50,7 @@ async function loadOverview() {
 }
 
 async function loadDataset(id, switchToIngest=true) {
-  const d = await api(`/api/v1/demo/datasets/${id}`); $('ingest-text').value = d.payload;
+  const d = await api(`/api/v1/demo/datasets/${id}`); clearSelectedFile(); $('ingest-text').value = d.payload;
   if ($('unknown-payload') && id === 'unknown') $('unknown-payload').value = d.events[0] || d.payload;
   if (switchToIngest) switchScreen('ingestion');
   toast(`${d.label}: ${id} loaded`); return d;
@@ -77,6 +77,14 @@ function renderProcessResults(items) {
   document.querySelectorAll('.inspect-result').forEach(btn => btn.addEventListener('click', ()=>openInspector(btn.dataset.event)));
 }
 let processing = false;
+let selectedFile = null;
+let fileSelectionVersion = 0;
+function clearSelectedFile() {
+  fileSelectionVersion++;
+  selectedFile = null;
+  $('file-selection-note').textContent = '';
+}
+$('ingest-text').addEventListener('input', clearSelectedFile);
 async function processPayloads(mode) {
   if (processing) return;
   const text = $('ingest-text').value; if (!text.trim()) return toast('Paste or load log events first.', true);
@@ -84,7 +92,14 @@ async function processPayloads(mode) {
   $('process-paste').disabled = $('process-batch').disabled = true;
   try {
     let data;
-    if (mode === 'paste') data = [await api('/api/v1/ingest/paste', {method:'POST', body:JSON.stringify({payload:text})})];
+    const file = selectedFile;
+    if (file) {
+      const res = await api(`/api/v1/ingest/file?split_lines=${mode === 'batch'}`,
+        {method:'POST', headers:{'Content-Type':'application/octet-stream'}, body:file}, true);
+      data = await res.json();
+      if (selectedFile === file) $('file-selection-note').textContent = `Original file archived · ${res.headers.get('X-ULPF-File-ID')}`;
+    }
+    else if (mode === 'paste') data = [await api('/api/v1/ingest/paste', {method:'POST', body:JSON.stringify({payload:text})})];
     else { const payloads = text.split(/\r?\n/).filter(x=>x.trim()); data = await api('/api/v1/ingest/batch', {method:'POST', body:JSON.stringify({payloads})}); }
     renderProcessResults(data); await loadOverview(); toast(`Processed ${data.length} event(s). Exact raw copies preserved.`);
   } catch (e) { toast(`Processing failed: ${e.message}`, true); }
@@ -92,7 +107,22 @@ async function processPayloads(mode) {
 }
 $('process-paste').addEventListener('click', ()=>processPayloads('paste'));
 $('process-batch').addEventListener('click', ()=>processPayloads('batch'));
-$('file-input').addEventListener('change', async (e) => { const file=e.target.files[0]; if (!file) return; try { const health=await api('/health'); if(file.size > health.security_limits.max_file_bytes) throw new Error('File exceeds configured size limit'); $('ingest-text').value = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(await file.arrayBuffer()); toast(`${file.name} loaded locally.`); } catch(e){ toast(e.message,true); } finally { e.target.value=''; } });
+$('file-input').addEventListener('change', async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  clearSelectedFile();
+  const version = fileSelectionVersion;
+  try {
+    const health=await api('/health');
+    if(file.size > health.security_limits.max_file_bytes) throw new Error('File exceeds configured size limit');
+    const preview = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(await file.arrayBuffer());
+    if (version !== fileSelectionVersion) return;
+    selectedFile = file;
+    $('ingest-text').value = preview;
+    $('file-selection-note').textContent = `${file.name} · ${file.size} bytes · original bytes will be archived; editing switches to text ingestion.`;
+    toast(`${file.name} loaded locally.`);
+  } catch(err) { if (version === fileSelectionVersion) toast(err.message,true); }
+  finally { e.target.value=''; }
+});
 
 function qs() {
   const params = new URLSearchParams();
@@ -117,6 +147,14 @@ async function openInspector(eventId) {
     $('inspect-subtitle').textContent = `${d.normalized.provenance?.parser_id} ${d.normalized.provenance?.parser_version} · mapping ${d.normalized.provenance?.mapping_version}`;
     $('inspect-event-id').textContent = `event_id: ${d.event_id}`; $('inspect-raw-id').textContent = `raw_event_id: ${d.raw_event_id}`;
     $('raw-hash').textContent = `SHA-256 ${d.raw.sha256.slice(0,12)}… · ${d.raw.integrity_ok ? 'MATCH' : 'MISMATCH'}`; $('parsed-plugin').textContent = `parser ${d.plugin_id}`; $('validation-status').textContent = `validation ${d.validation.status}`;
+    const evidence = d.raw.file_evidence;
+    $('file-evidence-panel').classList.toggle('hidden', !evidence);
+    if (evidence) {
+      $('file-evidence-info').textContent = `${evidence.file_id} · frame ${evidence.ordinal + 1} · bytes [${evidence.start_byte}, ${evidence.end_byte}) · ${evidence.integrity_ok ? 'MATCH' : 'MISMATCH'}`;
+      $('file-evidence-hash').textContent = `SHA-256 ${evidence.file_sha256}`;
+      $('file-evidence-download').classList.toggle('hidden', !evidence.integrity_ok);
+      $('file-evidence-download').href = `/api/v1/evidence/files/${encodeURIComponent(evidence.file_id)}/content`;
+    } else $('file-evidence-download').removeAttribute('href');
     $('raw-view').textContent = d.raw.payload; $('parsed-view').textContent = pretty(d.parsed); $('normalized-view').textContent = pretty(d.normalized); $('extensions-view').textContent = pretty(d.extensions || {});
     const trace = d.field_trace || {}; $('trace-body').innerHTML = Object.entries(trace).map(([target,v]) => `<tr><td>${esc(target)}</td><td>${esc(Array.isArray(v.source_field)?v.source_field.join(', '):(v.source_field || (v.default?'default':'—')))}</td><td>${esc(v.transform || v.cast || (v.default?'default':'—'))}</td></tr>`).join('') || '<tr><td colspan="3">No trace entries.</td></tr>';
     switchScreen('inspector');
