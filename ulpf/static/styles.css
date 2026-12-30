@@ -773,3 +773,18 @@ button:disabled { opacity: .6; cursor: not-allowed; }
 .evidence-note { font-size: 11px; color: #94aaa1; overflow-wrap: anywhere; line-height: 1.6; }
 .evidence-note:empty { display: none; }
 #file-evidence-panel { margin-bottom: 12px; }
+
+/* Durable queue controls reuse the existing dashboard palette. */
+.queue-metrics { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
+.queue-metrics > div { display:grid; gap:7px; padding:12px; border:1px solid var(--line); border-radius:10px; background:var(--panel-3); }
+.queue-metrics span,.queue-request small { color:var(--muted); font-size:11px; }
+.queue-metrics strong { font-size:24px; line-height:1.1; }
+.queue-request-list { display:grid; gap:8px; }
+.queue-request { text-align:left; color:var(--text); background:var(--panel-3); border:1px solid var(--line); border-radius:10px; padding:12px; display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(70px,.45fr); align-items:center; gap:12px; cursor:pointer; }
+.queue-request.selected { border-color:var(--accent); }
+.queue-request > span { display:grid; gap:5px; min-width:0; overflow-wrap:anywhere; }
+.queue-request progress { width:100%; accent-color:var(--accent-2); }
+#screen-queue .panel { margin-bottom:12px; }
+#screen-queue .table-wrap { max-width:100%; overflow-x:auto; }
+#queue-jobs code { overflow-wrap:anywhere; }
+@media(max-width:600px) { .queue-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); } .queue-request { grid-template-columns:1fr; } }

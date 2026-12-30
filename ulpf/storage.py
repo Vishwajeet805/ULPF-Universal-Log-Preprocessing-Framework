@@ -150,7 +150,13 @@ class SQLiteStore:
     def create_raw_batch(
         self, payloads: list[str], *, evidence: FileEvidence | None = None,
     ) -> tuple[str | None, list[dict[str, Any]]]:
-        """Commit all accepted raw receipts (and optional file bytes) before parsing."""
+        with self._connect() as conn:
+            return self.insert_raw_batch(conn, payloads, evidence=evidence)
+
+    @staticmethod
+    def insert_raw_batch(conn: sqlite3.Connection, payloads: list[str], *,
+                         evidence: FileEvidence | None = None) -> tuple[str | None, list[dict[str, Any]]]:
+        """Insert receipts in a caller-owned transaction; caller commits or rolls back."""
         if evidence is not None:
             if [frame.payload for frame in evidence.frames] != payloads:
                 raise ValueError("file frames do not match submitted payloads")
@@ -174,28 +180,27 @@ class SQLiteStore:
             digest = hashlib.sha256(encoded).hexdigest()
             rows.append((raw_id, payload, digest, len(encoded), "RECEIVED", now, now))
             receipts.append({"raw_event_id": raw_id, "sha256": digest, "payload": payload})
-        with self._connect() as conn:
-            if evidence is not None:
-                conn.execute(
-                    """INSERT INTO raw_files(file_id,content,sha256,byte_length,split_lines,created_at)
-                       VALUES (?,?,?,?,?,?)""",
-                    (file_id, evidence.content, hashlib.sha256(evidence.content).hexdigest(),
-                     len(evidence.content), int(evidence.split_lines), now),
-                )
-            conn.executemany(
-                """INSERT INTO raw_events
-                   (raw_event_id,payload,sha256,byte_length,status,created_at,updated_at)
-                   VALUES (?,?,?,?,?,?,?)""", rows,
+        if evidence is not None:
+            conn.execute(
+                """INSERT INTO raw_files(file_id,content,sha256,byte_length,split_lines,created_at)
+                   VALUES (?,?,?,?,?,?)""",
+                (file_id, evidence.content, hashlib.sha256(evidence.content).hexdigest(),
+                 len(evidence.content), int(evidence.split_lines), now),
             )
-            if evidence is not None:
-                conn.executemany(
-                    """INSERT INTO file_event_frames
-                       (raw_event_id,file_id,ordinal,start_byte,end_byte,frame_end_byte)
-                       VALUES (?,?,?,?,?,?)""",
-                    [(receipt["raw_event_id"], file_id, ordinal, frame.start_byte,
-                      frame.end_byte, frame.frame_end_byte)
-                     for ordinal, (receipt, frame) in enumerate(zip(receipts, evidence.frames, strict=True))],
-                )
+        conn.executemany(
+            """INSERT INTO raw_events
+               (raw_event_id,payload,sha256,byte_length,status,created_at,updated_at)
+               VALUES (?,?,?,?,?,?,?)""", rows,
+        )
+        if evidence is not None:
+            conn.executemany(
+                """INSERT INTO file_event_frames
+                   (raw_event_id,file_id,ordinal,start_byte,end_byte,frame_end_byte)
+                   VALUES (?,?,?,?,?,?)""",
+                [(receipt["raw_event_id"], file_id, ordinal, frame.start_byte,
+                  frame.end_byte, frame.frame_end_byte)
+                 for ordinal, (receipt, frame) in enumerate(zip(receipts, evidence.frames, strict=True))],
+            )
         return file_id, receipts
 
     def update_status(self, raw_event_id: str, status: str) -> None:
@@ -211,34 +216,39 @@ class SQLiteStore:
         """Atomically write a bounded set of terminal results and raw states."""
         if not outcomes:
             return
-        now = _now()
         with self._connect() as conn:
-            for outcome in outcomes:
-                if isinstance(outcome, StoredEvent):
-                    conn.execute(
-                        """INSERT INTO normalized_events
-                           (event_id,raw_event_id,plugin_id,detection_json,parsed_json,normalized_json,created_at)
-                           VALUES (?,?,?,?,?,?,?)""",
-                        (outcome.event_id, outcome.raw_event_id, outcome.plugin_id,
-                         outcome.detection_json, outcome.parsed_json, outcome.normalized_json, now),
-                    )
-                    status = "STORED"
-                elif isinstance(outcome, QuarantinedEvent):
-                    conn.execute(
-                        """INSERT INTO quarantine(raw_event_id,reason,details,created_at)
-                           VALUES (?,?,?,?)""",
-                        (outcome.raw_event_id, outcome.reason, outcome.details, now),
-                    )
-                    status = "QUARANTINED"
-                else:
-                    raise TypeError("unsupported terminal outcome")
-                changed = conn.execute(
-                    """UPDATE raw_events SET status=?, updated_at=?
-                       WHERE raw_event_id=? AND status IN ('RECEIVED','DETECTED','PARSED','NORMALIZED')""",
-                    (status, now, outcome.raw_event_id),
-                ).rowcount
-                if changed != 1:
-                    raise ValueError("raw receipt missing or already finalized")
+            self.write_terminal_batch(conn, outcomes)
+
+    @staticmethod
+    def write_terminal_batch(conn: sqlite3.Connection, outcomes: list[TerminalEvent]) -> None:
+        """Write outcomes inside the caller's transaction (no implicit commit)."""
+        now = _now()
+        for outcome in outcomes:
+            if isinstance(outcome, StoredEvent):
+                conn.execute(
+                    """INSERT INTO normalized_events
+                       (event_id,raw_event_id,plugin_id,detection_json,parsed_json,normalized_json,created_at)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (outcome.event_id, outcome.raw_event_id, outcome.plugin_id,
+                     outcome.detection_json, outcome.parsed_json, outcome.normalized_json, now),
+                )
+                status = "STORED"
+            elif isinstance(outcome, QuarantinedEvent):
+                conn.execute(
+                    """INSERT INTO quarantine(raw_event_id,reason,details,created_at)
+                       VALUES (?,?,?,?)""",
+                    (outcome.raw_event_id, outcome.reason, outcome.details, now),
+                )
+                status = "QUARANTINED"
+            else:
+                raise TypeError("unsupported terminal outcome")
+            changed = conn.execute(
+                """UPDATE raw_events SET status=?, updated_at=?
+                   WHERE raw_event_id=? AND status IN ('RECEIVED','DETECTED','PARSED','NORMALIZED')""",
+                (status, now, outcome.raw_event_id),
+            ).rowcount
+            if changed != 1:
+                raise ValueError("raw receipt missing or already finalized")
 
     def save_normalized(
         self, *, event_id: str, raw_event_id: str, plugin_id: str,

@@ -124,7 +124,7 @@ class RequestGuard:
             return await JSONResponse({"detail": "Cross-site writes are not permitted"}, status_code=403)(scope, receive, send)
         # JSON escaping can expand UTF-8 bytes up to sixfold; bound wire size
         # before FastAPI constructs the parsed request.
-        limit = self.limits.max_file_bytes if path == "/api/v1/ingest/file" else 6 * self.limits.max_batch_bytes + 1024 * 1024
+        limit = self.limits.max_file_bytes if path in {"/api/v1/ingest/file", "/api/v2/queue/file"} else 6 * self.limits.max_batch_bytes + 1024 * 1024
         try:
             declared = int(headers.get(b"content-length", b"0"))
         except ValueError:
