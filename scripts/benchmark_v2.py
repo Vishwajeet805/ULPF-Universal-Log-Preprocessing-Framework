@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from contextlib import closing
 
 
 def percentile(values, p):
@@ -48,7 +49,7 @@ def main():
             store = SQLiteStore(path)
             engine = CoreEngine(store, PluginRegistry(root / "plugins"))
             latencies = []
-            with sqlite3.connect(path) as conn:
+            with closing(sqlite3.connect(path)) as conn:
                 journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
                 synchronous = conn.execute("PRAGMA synchronous").fetchone()[0]
             started = time.perf_counter()
@@ -62,7 +63,7 @@ def main():
                 if any(r.status != "STORED" for r in results):
                     raise RuntimeError("expected all known fixture events to be stored")
             duration = time.perf_counter() - started
-            with sqlite3.connect(path) as conn:
+            with closing(sqlite3.connect(path)) as conn:
                 raw = conn.execute("SELECT COUNT(*) FROM raw_events").fetchone()[0]
                 stored = conn.execute("SELECT COUNT(*) FROM normalized_events").fetchone()[0]
                 quarantined = conn.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0]
