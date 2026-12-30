@@ -94,12 +94,12 @@
         </div>
 
         <div class="metric-grid">
-          <article class="metric-card"><span>Total received</span><strong id="m-total">0</strong><small>raw events preserved</small></article>
+          <article class="metric-card"><span>Total received</span><strong id="m-total">0</strong><small id="m-pending-note">0 pending · raw events preserved</small></article>
           <article class="metric-card"><span>Parsed & stored</span><strong id="m-parsed">0</strong><small>universal events</small></article>
           <article class="metric-card"><span>Unknown / failed</span><strong id="m-failed">0</strong><small>quarantined safely</small></article>
           <article class="metric-card"><span>Active plugins</span><strong id="m-plugins">0</strong><small>registry adapters</small></article>
           <article class="metric-card accent"><span>Measured throughput</span><strong id="m-throughput">—</strong><small id="m-throughput-note">Run an ingestion batch</small></article>
-          <article class="metric-card"><span>Reproducible benchmark</span><strong id="m-benchmark">—</strong><small id="m-benchmark-note">Run scripts/benchmark.py</small></article>
+          <article class="metric-card"><span>V1 benchmark (historical)</span><strong id="m-benchmark">—</strong><small id="m-benchmark-note">Run scripts/benchmark.py</small></article>
         </div>
 
         <div class="two-col">
@@ -132,6 +132,7 @@
               <span class="badge subtle">UTF-8 text</span>
             </div>
             <textarea id="ingest-text" class="log-input" spellcheck="false" placeholder="Paste one event per line…"></textarea>
+            <p id="file-selection-note" class="evidence-note" aria-live="polite"></p>
             <div class="button-row">
               <button id="process-paste" class="button ghost">Process as single event</button>
               <button id="process-batch" class="button primary">Process non-empty lines</button>
@@ -195,6 +196,11 @@
           <div class="id-stack"><code id="inspect-event-id">event_id: —</code><code id="inspect-raw-id">raw_event_id: —</code></div>
         </article>
 
+        <article id="file-evidence-panel" class="panel hidden">
+          <div class="panel-head"><div><p class="eyebrow">FILE EVIDENCE</p><h3>Original file receipt</h3></div><a class="button small" id="file-evidence-download" download>Download exact file</a></div>
+          <p class="evidence-note" id="file-evidence-info"></p>
+          <code class="evidence-note" id="file-evidence-hash"></code>
+        </article>
         <div class="flow-labels"><span>RAW</span><b>→</b><span>PARSED</span><b>→</b><span>NORMALIZED</span></div>
         <div class="three-col inspector-grid">
           <article class="code-panel"><div class="code-head"><span>Exact original payload</span><span id="raw-hash">SHA-256 —</span></div><pre id="raw-view">No event selected.</pre></article>

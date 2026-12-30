@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .pipeline import CoreEngine
+from .errors import SecurityError
 from .registry import PluginRegistry
 from .storage import SQLiteStore
 
@@ -31,7 +33,13 @@ def main() -> None:
     engine = build_engine(args.db, args.plugins)
     if args.cmd == "ingest":
         path = Path(args.file)
-        results = engine.process_batch([line for line in path.read_text(encoding="utf-8").splitlines() if line])
+        try:
+            with path.open("rb") as source:
+                content = source.read(engine.security_limits.max_file_bytes + 1)
+            file_id, results = engine.process_file(content)
+        except (OSError, SecurityError) as exc:
+            parser.error(str(exc))
+        print(f"File evidence: {file_id}", file=sys.stderr)
         print(json.dumps([r.model_dump(mode="json") for r in results], indent=2))
     elif args.cmd == "inspect":
         print(json.dumps(engine.store.get_inspection(args.event_id), indent=2))

@@ -4,14 +4,37 @@ import hashlib
 import json
 import sqlite3
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from .evidence import FileEvidence
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+@dataclass(frozen=True)
+class StoredEvent:
+    raw_event_id: str
+    event_id: str
+    plugin_id: str
+    detection_json: str
+    parsed_json: str
+    normalized_json: str
+
+
+@dataclass(frozen=True)
+class QuarantinedEvent:
+    raw_event_id: str
+    reason: str
+    details: str | None = None
+
+
+TerminalEvent = StoredEvent | QuarantinedEvent
 
 
 class SQLiteStore:
@@ -67,6 +90,25 @@ class SQLiteStore:
 
                 CREATE INDEX IF NOT EXISTS idx_normalized_created ON normalized_events(created_at DESC, event_id DESC);
 
+                CREATE TABLE IF NOT EXISTS raw_files (
+                    file_id TEXT PRIMARY KEY,
+                    content BLOB NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    byte_length INTEGER NOT NULL CHECK(byte_length >= 0),
+                    split_lines INTEGER NOT NULL CHECK(split_lines IN (0,1)),
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS file_event_frames (
+                    raw_event_id TEXT PRIMARY KEY REFERENCES raw_events(raw_event_id),
+                    file_id TEXT NOT NULL REFERENCES raw_files(file_id),
+                    ordinal INTEGER NOT NULL CHECK(ordinal >= 0),
+                    start_byte INTEGER NOT NULL CHECK(start_byte >= 0),
+                    end_byte INTEGER NOT NULL CHECK(end_byte >= start_byte),
+                    frame_end_byte INTEGER NOT NULL CHECK(frame_end_byte >= end_byte),
+                    UNIQUE(file_id, ordinal)
+                );
+
                 CREATE TABLE IF NOT EXISTS processing_metrics (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     source TEXT NOT NULL,
@@ -102,74 +144,205 @@ class SQLiteStore:
             )
 
     def create_raw(self, payload: str) -> dict[str, Any]:
-        raw_event_id = f"raw_{uuid4().hex}"
-        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+        _, receipts = self.create_raw_batch([payload])
+        return receipts[0]
+
+    def create_raw_batch(
+        self, payloads: list[str], *, evidence: FileEvidence | None = None,
+    ) -> tuple[str | None, list[dict[str, Any]]]:
+        """Commit all accepted raw receipts (and optional file bytes) before parsing."""
+        if evidence is not None:
+            if [frame.payload for frame in evidence.frames] != payloads:
+                raise ValueError("file frames do not match submitted payloads")
+            previous_end = 0
+            for frame in evidence.frames:
+                if not (previous_end <= frame.start_byte <= frame.end_byte <=
+                        frame.frame_end_byte <= len(evidence.content)):
+                    raise ValueError("invalid file frame offsets")
+                if evidence.content[frame.start_byte:frame.end_byte] != frame.payload.encode("utf-8"):
+                    raise ValueError("file frame does not match original bytes")
+                previous_end = frame.frame_end_byte
+        if not payloads:
+            return None, []
         now = _now()
+        file_id = f"file_{uuid4().hex}" if evidence is not None else None
+        rows = []
+        receipts = []
+        for payload in payloads:
+            encoded = payload.encode("utf-8")
+            raw_id = f"raw_{uuid4().hex}"
+            digest = hashlib.sha256(encoded).hexdigest()
+            rows.append((raw_id, payload, digest, len(encoded), "RECEIVED", now, now))
+            receipts.append({"raw_event_id": raw_id, "sha256": digest, "payload": payload})
         with self._connect() as conn:
-            conn.execute(
+            if evidence is not None:
+                conn.execute(
+                    """INSERT INTO raw_files(file_id,content,sha256,byte_length,split_lines,created_at)
+                       VALUES (?,?,?,?,?,?)""",
+                    (file_id, evidence.content, hashlib.sha256(evidence.content).hexdigest(),
+                     len(evidence.content), int(evidence.split_lines), now),
+                )
+            conn.executemany(
                 """INSERT INTO raw_events
-                (raw_event_id,payload,sha256,byte_length,status,created_at,updated_at)
-                VALUES (?,?,?,?,?,?,?)""",
-                (
-                    raw_event_id,
-                    payload,
-                    digest,
-                    len(payload.encode("utf-8")),
-                    "RECEIVED",
-                    now,
-                    now,
-                ),
+                   (raw_event_id,payload,sha256,byte_length,status,created_at,updated_at)
+                   VALUES (?,?,?,?,?,?,?)""", rows,
             )
-        return {"raw_event_id": raw_event_id, "sha256": digest, "payload": payload}
+            if evidence is not None:
+                conn.executemany(
+                    """INSERT INTO file_event_frames
+                       (raw_event_id,file_id,ordinal,start_byte,end_byte,frame_end_byte)
+                       VALUES (?,?,?,?,?,?)""",
+                    [(receipt["raw_event_id"], file_id, ordinal, frame.start_byte,
+                      frame.end_byte, frame.frame_end_byte)
+                     for ordinal, (receipt, frame) in enumerate(zip(receipts, evidence.frames, strict=True))],
+                )
+        return file_id, receipts
 
     def update_status(self, raw_event_id: str, status: str) -> None:
+        # Retained for older direct store callers; V2 processing writes only
+        # a committed receipt and a terminal result, with no per-stage commits.
         with self._connect() as conn:
             conn.execute(
                 "UPDATE raw_events SET status=?, updated_at=? WHERE raw_event_id=?",
                 (status, _now(), raw_event_id),
             )
 
-    def save_normalized(
-        self,
-        *,
-        event_id: str,
-        raw_event_id: str,
-        plugin_id: str,
-        detection: dict[str, Any],
-        parsed: dict[str, Any],
-        normalized: dict[str, Any],
-    ) -> None:
+    def finalize_batch(self, outcomes: list[TerminalEvent]) -> None:
+        """Atomically write a bounded set of terminal results and raw states."""
+        if not outcomes:
+            return
+        now = _now()
         with self._connect() as conn:
-            conn.execute(
-                """INSERT INTO normalized_events
-                (event_id,raw_event_id,plugin_id,detection_json,parsed_json,normalized_json,created_at)
-                VALUES (?,?,?,?,?,?,?)""",
-                (
-                    event_id,
-                    raw_event_id,
-                    plugin_id,
-                    json.dumps(detection, sort_keys=True),
-                    json.dumps(parsed, sort_keys=True),
-                    json.dumps(normalized, sort_keys=True),
-                    _now(),
-                ),
-            )
-            conn.execute("UPDATE raw_events SET status=?, updated_at=? WHERE raw_event_id=?", ("STORED", _now(), raw_event_id))
+            for outcome in outcomes:
+                if isinstance(outcome, StoredEvent):
+                    conn.execute(
+                        """INSERT INTO normalized_events
+                           (event_id,raw_event_id,plugin_id,detection_json,parsed_json,normalized_json,created_at)
+                           VALUES (?,?,?,?,?,?,?)""",
+                        (outcome.event_id, outcome.raw_event_id, outcome.plugin_id,
+                         outcome.detection_json, outcome.parsed_json, outcome.normalized_json, now),
+                    )
+                    status = "STORED"
+                elif isinstance(outcome, QuarantinedEvent):
+                    conn.execute(
+                        """INSERT INTO quarantine(raw_event_id,reason,details,created_at)
+                           VALUES (?,?,?,?)""",
+                        (outcome.raw_event_id, outcome.reason, outcome.details, now),
+                    )
+                    status = "QUARANTINED"
+                else:
+                    raise TypeError("unsupported terminal outcome")
+                changed = conn.execute(
+                    """UPDATE raw_events SET status=?, updated_at=?
+                       WHERE raw_event_id=? AND status IN ('RECEIVED','DETECTED','PARSED','NORMALIZED')""",
+                    (status, now, outcome.raw_event_id),
+                ).rowcount
+                if changed != 1:
+                    raise ValueError("raw receipt missing or already finalized")
+
+    def save_normalized(
+        self, *, event_id: str, raw_event_id: str, plugin_id: str,
+        detection: dict[str, Any], parsed: dict[str, Any], normalized: dict[str, Any],
+    ) -> None:
+        self.finalize_batch([StoredEvent(raw_event_id, event_id, plugin_id,
+            json.dumps(detection, sort_keys=True), json.dumps(parsed, sort_keys=True),
+            json.dumps(normalized, sort_keys=True))])
 
     def quarantine(self, raw_event_id: str, reason: str, details: str | None = None) -> None:
-        with self._connect() as conn:
-            conn.execute(
-                "INSERT OR REPLACE INTO quarantine (raw_event_id,reason,details,created_at) VALUES (?,?,?,?)",
-                (raw_event_id, reason, details, _now()),
-            )
-            conn.execute("UPDATE raw_events SET status=?, updated_at=? WHERE raw_event_id=?", ("QUARANTINED", _now(), raw_event_id))
+        self.finalize_batch([QuarantinedEvent(raw_event_id, reason, details)])
+
+    @staticmethod
+    def _frame_evidence(conn: sqlite3.Connection, raw_event_id: str, payload: str) -> dict[str, Any] | None:
+        row = conn.execute(
+            """SELECT f.file_id, f.ordinal, f.start_byte, f.end_byte, f.frame_end_byte,
+                      b.content, b.sha256, b.byte_length
+               FROM file_event_frames f JOIN raw_files b USING(file_id)
+               WHERE f.raw_event_id=?""", (raw_event_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        content = bytes(row["content"])
+        return {
+            "file_id": row["file_id"], "ordinal": row["ordinal"],
+            "start_byte": row["start_byte"], "end_byte": row["end_byte"],
+            "frame_end_byte": row["frame_end_byte"], "file_sha256": row["sha256"],
+            "integrity_ok": (
+                len(content) == row["byte_length"]
+                and 0 <= row["start_byte"] <= row["end_byte"] <= row["frame_end_byte"] <= len(content)
+                and hashlib.sha256(content).hexdigest() == row["sha256"]
+                and content[row["start_byte"]:row["end_byte"]] == payload.encode("utf-8")
+            ),
+        }
 
     def get_raw(self, raw_event_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
+            conn.execute("BEGIN")
             row = conn.execute(
-                "SELECT * FROM raw_events WHERE raw_event_id=?", (raw_event_id,)
+                "SELECT * FROM raw_events WHERE raw_event_id=?", (raw_event_id,),
             ).fetchone()
-        return dict(row) if row else None
+            if row is None:
+                return None
+            raw = dict(row)
+            evidence = self._frame_evidence(conn, raw_event_id, raw["payload"])
+            if evidence is not None:
+                raw["file_evidence"] = evidence
+            return raw
+
+    def read_file_evidence(self, file_id: str) -> tuple[dict[str, Any], bytes] | None:
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            row = conn.execute("SELECT * FROM raw_files WHERE file_id=?", (file_id,)).fetchone()
+            if row is None:
+                return None
+            counts = conn.execute(
+                """SELECT r.status, COUNT(*) AS count FROM file_event_frames f
+                   JOIN raw_events r USING(raw_event_id) WHERE f.file_id=?
+                   GROUP BY r.status""", (file_id,),
+            ).fetchall()
+            metadata = dict(row)
+            content = bytes(metadata.pop("content"))
+            metadata["split_lines"] = bool(metadata["split_lines"])
+            metadata["status_counts"] = {item["status"]: item["count"] for item in counts}
+            metadata["event_count"] = sum(metadata["status_counts"].values())
+            metadata["integrity_ok"] = (
+                len(content) == metadata["byte_length"]
+                and hashlib.sha256(content).hexdigest() == metadata["sha256"]
+            )
+            return metadata, content
+
+    def list_file_evidence(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        # List only metadata; verify bytes individually on inspection/download.
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT b.file_id,b.sha256,b.byte_length,b.split_lines,b.created_at,
+                          (SELECT COUNT(*) FROM file_event_frames f WHERE f.file_id=b.file_id) AS event_count
+                   FROM raw_files b ORDER BY b.created_at DESC,b.file_id DESC LIMIT ?""", (limit,),
+            ).fetchall()
+        return [{**dict(row), "split_lines": bool(row["split_lines"])} for row in rows]
+
+    def list_file_frames(self, file_id: str, *, limit: int, offset: int) -> list[dict[str, Any]] | None:
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            if conn.execute("SELECT 1 FROM raw_files WHERE file_id=?", (file_id,)).fetchone() is None:
+                return None
+            rows = conn.execute(
+                """SELECT f.*,r.sha256,r.status FROM file_event_frames f
+                   JOIN raw_events r USING(raw_event_id) WHERE f.file_id=?
+                   ORDER BY f.ordinal LIMIT ? OFFSET ?""", (file_id, limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def list_pending(self, *, limit: int, offset: int) -> list[dict[str, Any]]:
+        # Includes pre-V2 intermediate states retained by additive migration.
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT r.raw_event_id,r.sha256,r.byte_length,r.status,r.created_at,
+                          f.file_id,f.ordinal
+                   FROM raw_events r LEFT JOIN file_event_frames f USING(raw_event_id)
+                   WHERE r.status NOT IN ('STORED','QUARANTINED')
+                   ORDER BY r.created_at,r.raw_event_id LIMIT ? OFFSET ?""", (limit, offset),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     def get_event(self, event_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
@@ -180,6 +353,7 @@ class SQLiteStore:
 
     def get_inspection(self, event_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
+            conn.execute("BEGIN")
             row = conn.execute(
                 """SELECT n.*, r.payload, r.sha256, r.status AS raw_status
                    FROM normalized_events n
@@ -187,8 +361,9 @@ class SQLiteStore:
                    WHERE n.event_id=?""",
                 (event_id,),
             ).fetchone()
-        if not row:
-            return None
+            if not row:
+                return None
+            file_evidence = self._frame_evidence(conn, row["raw_event_id"], row["payload"])
         normalized = json.loads(row["normalized_json"])
         return {
             "event_id": row["event_id"],
@@ -199,7 +374,9 @@ class SQLiteStore:
                     "integrity_ok": hashlib.sha256(row["payload"].encode("utf-8")).hexdigest() == row["sha256"]
                     and normalized.get("raw", {}).get("sha256") == row["sha256"]
                     and normalized.get("raw", {}).get("payload") == row["payload"]
-                    and normalized.get("raw", {}).get("event_id") == row["raw_event_id"]},
+                    and normalized.get("raw", {}).get("event_id") == row["raw_event_id"]
+                    and (file_evidence is None or file_evidence["integrity_ok"]),
+                    **({"file_evidence": file_evidence} if file_evidence is not None else {})},
             "parsed": json.loads(row["parsed_json"]),
             "normalized": normalized,
             "validation": {"status": "PASS", "schema": "universal_event_v0.1"},
@@ -310,9 +487,13 @@ class SQLiteStore:
 
     def overview(self) -> dict[str, Any]:
         with self._connect() as conn:
+            conn.execute("BEGIN")
             total = conn.execute("SELECT COUNT(*) AS c FROM raw_events").fetchone()["c"]
             parsed = conn.execute("SELECT COUNT(*) AS c FROM normalized_events").fetchone()["c"]
             failed = conn.execute("SELECT COUNT(*) AS c FROM quarantine").fetchone()["c"]
+            pending = conn.execute(
+                "SELECT COUNT(*) AS c FROM raw_events WHERE status NOT IN ('STORED','QUARANTINED')"
+            ).fetchone()["c"]
             rows = conn.execute("SELECT normalized_json FROM normalized_events").fetchall()
         vendor_distribution: dict[str, int] = {}
         action_distribution: dict[str, int] = {}
@@ -329,6 +510,7 @@ class SQLiteStore:
             "total_events": total,
             "parsed_events": parsed,
             "unknown_failed": failed,
+            "pending_events": pending,
             "vendor_distribution": vendor_distribution,
             "action_distribution": action_distribution,
             "category_distribution": category_distribution,

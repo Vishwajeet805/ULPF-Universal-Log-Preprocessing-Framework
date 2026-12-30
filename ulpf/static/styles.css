@@ -769,3 +769,7 @@ tbody tr:hover { background: rgba(89,230,178,.04); }
 button:disabled { opacity: .6; cursor: not-allowed; }
 
 .runtime-notice { margin: 0 0 16px; padding: 12px 16px; border: 1px solid #b98537; border-radius: 8px; color: inherit; font-size: 13px; line-height: 1.5; }
+
+.evidence-note { font-size: 11px; color: #94aaa1; overflow-wrap: anywhere; line-height: 1.6; }
+.evidence-note:empty { display: none; }
+#file-evidence-panel { margin-bottom: 12px; }
