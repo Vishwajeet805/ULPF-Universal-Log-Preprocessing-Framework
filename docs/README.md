@@ -19,6 +19,7 @@ This index organizes existing documentation. Historical phase records and roadma
 ## Development
 
 - [V2 Phase 1: performance and evidence foundation](development/V2_PHASE_1_FOUNDATION.md)
+- [V2 Phase 2: reliable asynchronous ingestion](development/V2_PHASE_2_DURABLE_QUEUE.md)
 
 - [Offline distribution development tracker](development/OFFLINE_DISTRIBUTION_TRACKER.md)
 - [Offline candidate release notes](development/OFFLINE_CANDIDATE_RELEASE_NOTES.md)

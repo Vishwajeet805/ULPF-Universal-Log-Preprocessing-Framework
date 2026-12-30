@@ -4,9 +4,10 @@ import json
 import os
 import time
 from pathlib import Path
+from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Header
 from fastapi.responses import FileResponse, Response, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
@@ -20,6 +21,7 @@ from .registry import PluginRegistry, evaluate_detection_rules
 from .storage import SQLiteStore
 from .security import SecurityLimits, RequestGuard
 from .runtime import resolve_runtime
+from .queue import DurableQueue, QueueWorkers, QueueConflict, QueueCapacity, QueueNotFound
 
 
 class PasteRequest(BaseModel):
@@ -92,7 +94,22 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     static_dir = Path(__file__).resolve().parent / "static"
     datasets_dir = package_root / "datasets"
 
+    # Serverless demo state is ephemeral; do not advertise durable background work there.
+    queue = None if runtime.temporary else DurableQueue(store, engine)
+    workers = QueueWorkers(queue) if queue is not None else None
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        if workers:
+            workers.start()
+        try:
+            yield
+        finally:
+            if workers:
+                await run_in_threadpool(workers.stop)
+
     app = FastAPI(
+        lifespan=lifespan,
         title="ULPF Prototype",
         version="1.0.0",
         description="Vendor-agnostic, lossless cyber-event translation layer — final SIH hackathon-ready prototype.",
@@ -113,6 +130,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     app.state.store = store
     app.state.registry = registry
     app.state.engine = engine
+    app.state.queue = queue
+    app.state.queue_workers = workers
 
     if static_dir.exists():
         app.mount("/static", StaticFiles(directory=static_dir), name="static")
@@ -128,6 +147,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
             "plugins": len(registry.plugins),
             "phase": 5,
             "offline_core": True,
+            "durable_queue": queue is not None,
+            "queue_workers": sum(t.is_alive() for t in workers.threads) if workers else 0,
             "runtime_mode": runtime.mode,
             "temporary_state": runtime.temporary,
             "authoring_assistance": "RULE_BASED_OFFLINE",
@@ -308,6 +329,84 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
         file_id, results = await run_in_threadpool(process_file)
         response.headers["X-ULPF-File-ID"] = file_id
         return [item.model_dump(mode="json") for item in results]
+
+    def get_queue() -> DurableQueue:
+        if queue is None:
+            raise HTTPException(status_code=503, detail="durable queue is only available in persistent local runtime")
+        return queue
+
+    def queue_action(action, *args, **kwargs):
+        try:
+            return action(*args, **kwargs)
+        except QueueConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except QueueCapacity as exc:
+            raise HTTPException(status_code=429, detail=str(exc), headers={"Retry-After":"5"}) from exc
+        except QueueNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except SecurityError as exc:
+            raise HTTPException(status_code=400 if isinstance(exc, InvalidPayloadError) else 413, detail=str(exc)) from exc
+
+    @app.post("/api/v2/queue/batch", status_code=202)
+    def enqueue_batch(body: BatchRequest, response: Response,
+                      idempotency_key: str | None = Header(None, alias="Idempotency-Key")):
+        receipt = queue_action(get_queue().submit_batch, body.payloads, key=idempotency_key)
+        response.headers["Location"] = f"/api/v2/queue/requests/{receipt['request_id']}"
+        return receipt
+
+    @app.post("/api/v2/queue/file", status_code=202)
+    async def enqueue_file(request: Request, response: Response,
+                           split_lines: bool = Query(True),
+                           idempotency_key: str | None = Header(None, alias="Idempotency-Key")):
+        active_queue = get_queue()
+        body = await request.body()
+        receipt = await run_in_threadpool(queue_action, active_queue.submit_file, body,
+                                          split_lines=split_lines, key=idempotency_key)
+        response.headers["Location"] = f"/api/v2/queue/requests/{receipt['request_id']}"
+        response.headers["X-ULPF-File-ID"] = receipt["file_id"]
+        return receipt
+
+    @app.get("/api/v2/queue/stats")
+    def queue_stats():
+        data = get_queue().stats()
+        data["live_workers"] = sum(t.is_alive() for t in workers.threads) if workers else 0
+        return data
+
+    @app.get("/api/v2/queue/requests")
+    def queue_requests(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
+        return get_queue().requests(limit,offset)
+
+    @app.get("/api/v2/queue/requests/{request_id}")
+    def queue_request(request_id: str):
+        data = get_queue().request(request_id)
+        if data is None:
+            raise HTTPException(status_code=404, detail="request not found")
+        return data
+
+    @app.get("/api/v2/queue/requests/{request_id}/jobs")
+    def queue_jobs(request_id: str, limit: int = Query(100, ge=1, le=1000), offset: int = Query(0, ge=0)):
+        data = get_queue().jobs(request_id,limit,offset)
+        if data is None:
+            raise HTTPException(status_code=404, detail="request not found")
+        return data
+
+    @app.get("/api/v2/queue/jobs/{job_id}/attempts")
+    def queue_attempts(job_id: str):
+        data = get_queue().history(job_id)
+        if data is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return data
+
+    @app.get("/api/v2/queue/jobs/{job_id}/replays")
+    def queue_replay_history(job_id: str):
+        data = get_queue().replays(job_id)
+        if data is None:
+            raise HTTPException(status_code=404, detail="job not found")
+        return data
+
+    @app.post("/api/v2/queue/jobs/{job_id}/replay", status_code=202)
+    def queue_replay(job_id: str):
+        return queue_action(get_queue().replay,job_id)
 
     @app.get("/api/v1/evidence/files")
     def evidence_files(limit: int = Query(100, ge=1, le=1000)) -> list[dict[str, object]]:

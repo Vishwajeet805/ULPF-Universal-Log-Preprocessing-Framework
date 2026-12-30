@@ -18,9 +18,10 @@ async function api(url, options={}, returnResponse=false) {
 function switchScreen(name) {
   document.querySelectorAll('.screen').forEach(el => el.classList.toggle('active', el.id === `screen-${name}`));
   document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.screen === name));
-  $('screen-title').textContent = ({overview:'Overview', ingestion:'Ingestion', explorer:'Unified Event Explorer', inspector:'Hero Event Inspector', registry:'Parser Registry', onboarding:'Unknown Event / Onboarding'})[name];
+  $('screen-title').textContent = ({overview:'Overview', ingestion:'Ingestion', queue:'Ingestion Queue', explorer:'Unified Event Explorer', inspector:'Hero Event Inspector', registry:'Parser Registry', onboarding:'Unknown Event / Onboarding'})[name];
   if (name === 'overview') loadOverview();
   if (name === 'explorer') loadEvents();
+  if (name === 'queue') refreshQueue();
   if (name === 'registry') { loadRegistry(); loadDrafts(); }
   if (name === 'onboarding') loadUnknownState();
 }
@@ -78,10 +79,12 @@ function renderProcessResults(items) {
 }
 let processing = false;
 let selectedFile = null;
+let queueSubmissionKey = null;
 let fileSelectionVersion = 0;
 function clearSelectedFile() {
   fileSelectionVersion++;
   selectedFile = null;
+  queueSubmissionKey = null;
   $('file-selection-note').textContent = '';
 }
 $('ingest-text').addEventListener('input', clearSelectedFile);
@@ -89,7 +92,7 @@ async function processPayloads(mode) {
   if (processing) return;
   const text = $('ingest-text').value; if (!text.trim()) return toast('Paste or load log events first.', true);
   processing = true;
-  $('process-paste').disabled = $('process-batch').disabled = true;
+  $('process-paste').disabled = $('process-batch').disabled = $('queue-submit').disabled = true;
   try {
     let data;
     const file = selectedFile;
@@ -103,7 +106,7 @@ async function processPayloads(mode) {
     else { const payloads = text.split(/\r?\n/).filter(x=>x.trim()); data = await api('/api/v1/ingest/batch', {method:'POST', body:JSON.stringify({payloads})}); }
     renderProcessResults(data); await loadOverview(); toast(`Processed ${data.length} event(s). Exact raw copies preserved.`);
   } catch (e) { toast(`Processing failed: ${e.message}`, true); }
-  finally { processing = false; $('process-paste').disabled = $('process-batch').disabled = false; }
+  finally { processing = false; $('process-paste').disabled = $('process-batch').disabled = false; $('queue-submit').disabled = !state.queueAvailable; }
 }
 $('process-paste').addEventListener('click', ()=>processPayloads('paste'));
 $('process-batch').addEventListener('click', ()=>processPayloads('batch'));
@@ -123,6 +126,93 @@ $('file-input').addEventListener('change', async (e) => {
   } catch(err) { if (version === fileSelectionVersion) toast(err.message,true); }
   finally { e.target.value=''; }
 });
+
+// Queued ingestion is explicit; the original synchronous buttons keep their behavior.
+let queueRequestOffset = 0, queueJobOffset = 0, queueSelected = null;
+let queueRefreshing = false, queueRefreshWanted = false;
+const REQUEST_PAGE = 20, JOB_PAGE = 50;
+function makeIdempotencyKey() {
+  return Array.from(window.crypto.getRandomValues(new Uint8Array(16)), x=>x.toString(16).padStart(2,'0')).join('');
+}
+$('queue-submit').addEventListener('click', async () => {
+  if (processing || !state.queueAvailable) return;
+  const text = $('ingest-text').value;
+  if (!text.trim()) return toast('Paste or load log events first.', true);
+  processing = true;
+  $('queue-submit').disabled = $('process-paste').disabled = $('process-batch').disabled = true;
+  const inputVersion = fileSelectionVersion, file = selectedFile;
+  // Preserve key across failed network attempts for an unchanged input.
+  const key = queueSubmissionKey || (queueSubmissionKey = makeIdempotencyKey());
+  try {
+    const receipt = file
+      ? await api('/api/v2/queue/file?split_lines=true', {method:'POST',headers:{'Content-Type':'application/octet-stream','Idempotency-Key':key},body:file})
+      : await api('/api/v2/queue/batch', {method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},
+          body:JSON.stringify({payloads:text.split(/\r?\n/).filter(x=>x.trim())})});
+    if (fileSelectionVersion === inputVersion) {
+      queueSubmissionKey = null;
+      if (file) $('file-selection-note').textContent = `Original file archived · ${receipt.file_id}`;
+    }
+    queueSelected = receipt.request_id; queueJobOffset = queueRequestOffset = 0;
+    toast(`${receipt.event_count} durable receipt(s) accepted${receipt.idempotency_reused ? ' (existing request)' : ''}.`);
+    switchScreen('queue');
+  } catch(e) { toast(`Queue submission failed: ${e.message}`,true); }
+  finally { processing = false; $('process-paste').disabled = $('process-batch').disabled = false; $('queue-submit').disabled = !state.queueAvailable; }
+});
+function selectQueueRequest(id) {
+  queueSelected = id; queueJobOffset = 0; refreshQueue();
+}
+async function refreshQueue() {
+  if (!$('screen-queue').classList.contains('active')) return;
+  if (queueRefreshing) { queueRefreshWanted = true; return; }
+  queueRefreshing = true;
+  try {
+    if (!state.queueAvailable) {
+      const health = await api('/health'); state.queueAvailable = health.durable_queue === true;
+      if (!state.queueAvailable) {
+        $('queue-status-note').textContent = 'Durable queue requires the persistent local runtime. Use synchronous ingestion in the hosted demo.';
+        return;
+      }
+      $('queue-submit').disabled = processing;
+    }
+    const requestOffset = queueRequestOffset, selected = queueSelected, jobOffset = queueJobOffset;
+    const [stats,requests,jobs,detail] = await Promise.all([
+      api('/api/v2/queue/stats'),
+      api(`/api/v2/queue/requests?limit=${REQUEST_PAGE}&offset=${requestOffset}`),
+      selected ? api(`/api/v2/queue/requests/${encodeURIComponent(selected)}/jobs?limit=${JOB_PAGE}&offset=${jobOffset}`) : Promise.resolve([]),
+      selected ? api(`/api/v2/queue/requests/${encodeURIComponent(selected)}`) : Promise.resolve(null)
+    ]);
+    if (requestOffset !== queueRequestOffset || selected !== queueSelected || jobOffset !== queueJobOffset) return;
+    $('queue-status-note').textContent = `${stats.live_workers} live worker(s) · ${stats.active_jobs} / ${stats.max_active_jobs} active jobs · ${stats.lease_seconds}s recovery lease`;
+    for (const kind of ['pending','running','retry','completed','dead']) $('queue-'+kind).textContent = stats.counts[kind.toUpperCase()];
+    $('queue-request-prev').disabled = requestOffset === 0;
+    $('queue-request-next').disabled = requests.length < REQUEST_PAGE;
+    $('queue-job-prev').disabled = jobOffset === 0 || !selected;
+    $('queue-job-next').disabled = jobs.length < JOB_PAGE || !selected;
+    $('queue-requests').innerHTML = requests.length ? requests.map(r=>{
+      const pct = r.event_count ? Math.round(100*r.finished/r.event_count) : 0;
+      return `<button class="queue-request ${r.request_id===selected?'selected':''}" data-request="${esc(r.request_id)}"><span><strong>${esc(r.source.toUpperCase())} · ${r.event_count} events</strong><small>${esc(r.request_id)}</small></span><span><strong>${esc(r.status)}</strong><small>${r.finished}/${r.event_count} finished · ${r.stored} stored · ${r.quarantined} quarantined</small></span><progress max="100" value="${pct}" aria-label="Request progress"></progress></button>`;
+    }).join('') : '<div class="empty-state">No queued requests.</div>';
+    $('queue-requests').querySelectorAll('[data-request]').forEach(btn=>btn.addEventListener('click',()=>selectQueueRequest(btn.dataset.request)));
+    $('queue-selected').textContent = detail ? `${detail.request_id} · ${detail.status} · ${detail.finished}/${detail.event_count} finished` : 'Select a request to view jobs.';
+    $('queue-jobs').innerHTML = jobs.length ? jobs.map(j=>{
+      const replayable = j.status==='DEAD' || j.result_status==='QUARANTINED';
+      return `<tr><td><code>${esc(j.raw_event_id)}</code></td><td><strong>${esc(j.status)}</strong></td><td>${j.attempts}/${j.max_attempts} · run ${j.generation+1}</td><td>${esc(j.last_error || j.quarantine_reason || j.result_status || '—')}</td><td>${j.event_id?`<button class="button small queue-inspect" data-event="${esc(j.event_id)}">Inspect</button>`:replayable?`<button class="button small queue-replay" data-job="${esc(j.job_id)}">Replay</button>`:'—'}</td></tr>`;
+    }).join('') : '<tr><td colspan="5">No jobs on this page.</td></tr>';
+    $('queue-jobs').querySelectorAll('.queue-inspect').forEach(btn=>btn.addEventListener('click',()=>openInspector(btn.dataset.event)));
+    $('queue-jobs').querySelectorAll('.queue-replay').forEach(btn=>btn.addEventListener('click',async()=>{
+      btn.disabled=true;
+      try { await api(`/api/v2/queue/jobs/${encodeURIComponent(btn.dataset.job)}/replay`,{method:'POST',body:'{}'}); toast('Original receipt queued for replay.'); refreshQueue(); }
+      catch(e) { toast(e.message,true); btn.disabled=false; }
+    }));
+  } catch(e) { $('queue-status-note').textContent = `Queue unavailable: ${e.message}`; }
+  finally { queueRefreshing=false; if(queueRefreshWanted){queueRefreshWanted=false;refreshQueue();} }
+}
+$('queue-refresh').addEventListener('click', refreshQueue);
+$('queue-request-prev').addEventListener('click',()=>{queueRequestOffset=Math.max(0,queueRequestOffset-REQUEST_PAGE);refreshQueue();});
+$('queue-request-next').addEventListener('click',()=>{queueRequestOffset+=REQUEST_PAGE;refreshQueue();});
+$('queue-job-prev').addEventListener('click',()=>{queueJobOffset=Math.max(0,queueJobOffset-JOB_PAGE);refreshQueue();});
+$('queue-job-next').addEventListener('click',()=>{queueJobOffset+=JOB_PAGE;refreshQueue();});
+setInterval(()=>{if(!document.hidden) refreshQueue();},1500);
 
 function qs() {
   const params = new URLSearchParams();
@@ -343,6 +433,8 @@ async function loadRuntimeNotice() {
   try {
     const health = await api('/health');
     state.temporary = health.temporary_state === true;
+    state.queueAvailable = health.durable_queue === true;
+    $('queue-submit').disabled = !state.queueAvailable || processing;
     if (state.temporary) {
       const notice = $('runtime-notice');
       notice.textContent = 'Hosted demo: events, drafts and custom parsers are temporary. They may disappear between requests, on cold starts or redeployments. Use synthetic logs only; use the offline application for permanent storage.';

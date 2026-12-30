@@ -1,0 +1,47 @@
+{
+  "events_per_run": 500,
+  "workers": 2,
+  "run_count": 3,
+  "corpus_sha256": "162c5027e3e763e35ab4c2b3983aa395d3a0cbaeebbe9e3ec50725ebfb1c9c17",
+  "environment": {
+    "python": "3.12.16",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "sqlite": "3.55.0"
+  },
+  "method": "fresh DB each run; one durable batch submission; worker completion measured by 10ms polling; no HTTP",
+  "median_acceptance_ms": 25.268,
+  "median_completion_ms": 524.757,
+  "median_end_to_end_events_per_second": 952.82,
+  "runs": [
+    {
+      "run": 1,
+      "acceptance_ms": 47.007,
+      "completion_ms": 463.869,
+      "end_to_end_events_per_second": 1077.89,
+      "stored": 500,
+      "quarantined": 0,
+      "dead": 0,
+      "pending": 0
+    },
+    {
+      "run": 2,
+      "acceptance_ms": 25.268,
+      "completion_ms": 534.674,
+      "end_to_end_events_per_second": 935.15,
+      "stored": 500,
+      "quarantined": 0,
+      "dead": 0,
+      "pending": 0
+    },
+    {
+      "run": 3,
+      "acceptance_ms": 9.935,
+      "completion_ms": 524.757,
+      "end_to_end_events_per_second": 952.82,
+      "stored": 500,
+      "quarantined": 0,
+      "dead": 0,
+      "pending": 0
+    }
+  ]
+}

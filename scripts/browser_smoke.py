@@ -89,10 +89,27 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             expect(page.locator('#batch-summary')).to_have_text('1 stored · 0 quarantined')
             page.locator('.inspect-result').first.click()
             expect(page.locator('#file-evidence-panel')).to_be_hidden()
+            # Queue a sample, wait for durable processing and inspect a result.
+            page.locator('[data-screen="ingestion"]').click()
+            with page.expect_response(lambda res: res.url.endswith("/api/v1/demo/datasets/mixed")) as demo_response:
+                page.locator('[data-dataset="mixed"]').click()
+            expect(page.locator('#ingest-text')).to_have_value(demo_response.value.json()["payload"])
+            expect(page.locator('#queue-submit')).to_be_enabled()
+            with page.expect_response(lambda res: res.url.endswith('/api/v2/queue/batch')) as queue_response:
+                page.locator('#queue-submit').click()
+            assert queue_response.value.status == 202
+            queued_id = queue_response.value.json()['request_id']
+            expect(page.locator('#screen-queue')).to_have_class('screen active')
+            expect(page.locator('#queue-selected')).to_contain_text('10/10 finished', timeout=15000)
+            expect(page.locator('#queue-selected')).to_contain_text(queued_id)
+            expect(page.locator('#queue-jobs .queue-inspect')).to_have_count(10)
+            page.locator('#queue-jobs .queue-inspect').first.click()
+            expect(page.locator('#screen-inspector')).to_have_class('screen active')
+            expect(page.locator('#raw-hash')).to_contain_text('MATCH')
             snapshots=[]
             for width,height in [(1440,900),(390,844)]:
                 page.set_viewport_size({'width':width,'height':height})
-                for screen in ['overview','ingestion','explorer','inspector','registry','onboarding']:
+                for screen in ['overview','ingestion','queue','explorer','inspector','registry','onboarding']:
                     page.locator(f'[data-screen="{screen}"]').click()
                     page.wait_for_timeout(150)
                     data=page.evaluate('() => ({scroll: document.documentElement.scrollWidth, viewport: innerWidth})')
