@@ -113,8 +113,14 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             expect(page.locator('#screen-inspector')).to_have_class('screen active')
             expect(page.locator('#raw-hash')).to_contain_text('MATCH')
             page.locator('[data-screen="ingestion"]').click()
-            page.locator('[data-dataset="phase3"]').click()
-            expect(page.locator('#ingest-text')).to_contain_text("LEEF:1.0")
+            # Verify the actual textarea value after the dataset response, not its textContent.
+            with page.expect_response(lambda res: res.url.endswith("/api/v1/demo/datasets/phase3")) as phase3_response:
+                page.locator('[data-dataset="phase3"]').click()
+            assert phase3_response.value.status == 200
+            phase3_payload = phase3_response.value.json()["payload"]
+            assert "LEEF:1.0" in phase3_payload
+            assert len(phase3_payload.splitlines()) == 18
+            expect(page.locator('#ingest-text')).to_have_value(phase3_payload)
             page.locator('#process-batch').click()
             expect(page.locator('#batch-summary')).to_have_text('18 stored · 0 quarantined')
             snapshots=[]
