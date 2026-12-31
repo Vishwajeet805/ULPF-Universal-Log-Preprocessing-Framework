@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from .errors import ULPFError
 from .evidence import FileEvidence, frame_utf8_file
 from .mapper import map_event
+from .intelligent_onboarding import valid_value
 from .interoperability import validate_ingested_ues
 from .models import DetectionAttempt, ProcessResult, UniversalEvent
 from .registry import PluginRegistry
@@ -61,6 +62,10 @@ class CoreEngine:
             if not isinstance(parsed, dict) or not parsed:
                 raise ValueError("parser returned no source fields")
 
+            if plugin.detection.get("structured_signature"):
+                for source, rule in plugin.mappings.get("fields", {}).items():
+                    if source not in parsed or not valid_value(rule["target"], parsed[source]):
+                        raise ValueError("structured parser field failed typed validation")
             mapped, field_trace = map_event(parsed, plugin.mappings)
             event_id = f"evt_{uuid4().hex}"
             mapped["event_id"] = event_id

@@ -12,7 +12,7 @@ Developed as part of **Smart India Hackathon 2026**.
 
 Start with the [ULPF documentation index](docs/README.md) for architecture, setup, development, validation, roadmap and historical records.
  
-Experimental V2 branch: [Phase 3 parser and schema interoperability](docs/development/V2_PHASE_3_SCHEMA_INTEROPERABILITY.md) · [Phase 3 QA evidence](reports/v2_phase3_qa.md).
+Experimental V2 branch: [Phase 4 intelligent onboarding and dataset validation](docs/development/V2_PHASE_4_INTELLIGENT_ONBOARDING.md) · [Phase 4 QA evidence](reports/v2_phase4_qa.md) · [Phase 3 parser and schema interoperability](docs/development/V2_PHASE_3_SCHEMA_INTEROPERABILITY.md).
 
 # 🚀 Overview
 

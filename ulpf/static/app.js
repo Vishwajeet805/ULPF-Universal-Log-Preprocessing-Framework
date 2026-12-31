@@ -23,7 +23,7 @@ function switchScreen(name) {
   if (name === 'explorer') loadEvents();
   if (name === 'queue') refreshQueue();
   if (name === 'registry') { loadRegistry(); loadDrafts(); }
-  if (name === 'onboarding') loadUnknownState();
+  if (name === 'onboarding') { loadUnknownState(); refreshAdvancedCandidates(); }
 }
 
 document.querySelectorAll('.nav-item').forEach(btn => btn.addEventListener('click', () => switchScreen(btn.dataset.screen)));
@@ -443,3 +443,111 @@ async function loadRuntimeNotice() {
   } catch (_) { /* Health failures are surfaced by the existing dashboard requests. */ }
 }
 loadRuntimeNotice();
+
+// Phase 4: immutable saved review, never activate based on discovery alone.
+let advancedReview = null, advancedSaved = null;
+const advLines = id => $(id).value.split(/\r?\n/).filter(line => line.trim());
+function advSpec() {
+  return {plugin_id:$('advanced-plugin').value.trim(),vendor:$('advanced-vendor').value.trim(),
+    product:$('advanced-product').value.trim(), identity_key:$('advanced-identity').value,
+    training:advLines('advanced-training'),holdout:advLines('advanced-holdout'),
+    negatives:advLines('advanced-negatives'),mappings:JSON.parse($('advanced-mappings').value)};
+}
+function advPost(path, body) {
+  return api('/api/v2/onboarding/'+path,{method:'POST',body:JSON.stringify(body)});
+}
+function invalidateAdvancedPreview() {
+  advancedReview=null; $('advanced-save').disabled=true;
+}
+for (const id of ['advanced-plugin','advanced-vendor','advanced-product','advanced-training','advanced-holdout','advanced-negatives','advanced-identity','advanced-mappings']) {
+  $(id).addEventListener('input',invalidateAdvancedPreview);
+  $(id).addEventListener('change',invalidateAdvancedPreview);
+}
+$('advanced-discover').addEventListener('click',async ()=>{
+  invalidateAdvancedPreview();
+  try {
+    const d=await advPost('discover',{samples:advLines('advanced-training')});
+    $('advanced-discovery').textContent=pretty({templates:d.templates,identity_candidates:d.identity_candidates,
+      mapping_evidence:d.mapping_evidence,mapping_conflicts:d.mapping_conflicts,missing_required_targets:d.missing_required_targets,note:d.note});
+    $('advanced-identity').replaceChildren(new Option('Select source identity',''));
+    for(const item of d.identity_candidates) $('advanced-identity').add(new Option(item.key+' = '+item.value,item.key));
+    if(d.identity_candidates.length===1) $('advanced-identity').value=d.identity_candidates[0].key;
+    $('advanced-mappings').value=pretty(d.suggested_mappings);
+    toast('Discovery complete: '+d.templates.length+' template(s). No parser activated.');
+  } catch(e) { toast(e.message,true); }
+});
+$('advanced-validate').addEventListener('click',async ()=>{
+  invalidateAdvancedPreview();
+  try {
+    const spec=advSpec();
+    const d=await advPost('candidates/preview',spec);
+    $('advanced-preview').textContent=pretty(d);
+    if(JSON.stringify(spec)===JSON.stringify(advSpec()) && d.ready_for_review) {
+      advancedReview=JSON.stringify(spec);$('advanced-save').disabled=!!state.temporary;
+    }
+  } catch(e) {toast(e.message,true);}
+});
+async function refreshAdvancedCandidates() {
+  if(state.temporary) return;
+  try {
+    const rows=await api('/api/v2/onboarding/candidates');
+    const selected=$('advanced-candidates').value;
+    $('advanced-candidates').replaceChildren(new Option('Select saved candidate',''));
+    for(const row of rows) $('advanced-candidates').add(new Option(row.plugin_id+' · '+row.status,row.candidate_id));
+    if(rows.some(r=>r.candidate_id===selected)) $('advanced-candidates').value=selected;
+  } catch(e) {toast(e.message,true);}
+}
+function showAdvancedSaved(data) {
+  advancedSaved=data;
+  $('advanced-review').textContent=pretty({candidate_id:data.candidate_id,status:data.status,spec:data.spec,review:data.review});
+  $('advanced-status').textContent=data.status;
+  $('advanced-confirm').checked=false;
+  $('advanced-confirm').disabled=data.status!=='DRAFT_REVIEW_REQUIRED';
+  $('advanced-approve').disabled=true;
+}
+$('advanced-save').addEventListener('click',async ()=>{
+  try {
+    const spec=advSpec();
+    if(JSON.stringify(spec)!==advancedReview) throw new Error('Validate the current inputs first.');
+    invalidateAdvancedPreview();
+    const data=await advPost('candidates',spec);
+    await refreshAdvancedCandidates();$('advanced-candidates').value=data.candidate_id;showAdvancedSaved(data);
+  } catch(e) {toast(e.message,true);}
+});
+$('advanced-candidates').addEventListener('change',()=>{
+  advancedSaved=null;$('advanced-confirm').checked=false;$('advanced-confirm').disabled=true;
+  $('advanced-approve').disabled=true;$('advanced-review').textContent='Load the selected saved review.';
+});
+$('advanced-load').addEventListener('click',async ()=>{
+  try {
+    const id=$('advanced-candidates').value;
+    if(!id) throw new Error('Select a candidate.');
+    const data=await api('/api/v2/onboarding/candidates/'+encodeURIComponent(id));
+    if($('advanced-candidates').value===id) showAdvancedSaved(data);
+  } catch(e) {toast(e.message,true);}
+});
+$('advanced-confirm').addEventListener('change',()=>{
+  $('advanced-approve').disabled=!($('advanced-confirm').checked && advancedSaved?.status==='DRAFT_REVIEW_REQUIRED');
+});
+$('advanced-approve').addEventListener('click',async ()=>{
+  if(!advancedSaved || !$('advanced-confirm').checked) return;
+  const saved=advancedSaved;
+  $('advanced-approve').disabled=true;$('advanced-confirm').disabled=true;
+  try {
+    await advPost('candidates/'+encodeURIComponent(saved.candidate_id)+'/approve',{approved:true,spec_fingerprint:saved.review.spec_fingerprint});
+    await refreshAdvancedCandidates();
+    const current=await api('/api/v2/onboarding/candidates/'+encodeURIComponent(saved.candidate_id));
+    if(advancedSaved===saved) showAdvancedSaved(current);
+    toast('Parser registered after explicit human approval.');
+  } catch(e) {toast(e.message,true);$('advanced-confirm').disabled=false;$('advanced-confirm').checked=false;}
+});
+
+$('advanced-demo').addEventListener('click',async ()=>{
+  try {
+    const d=await api('/api/v2/onboarding/demo');
+    $('advanced-plugin').value=d.plugin_id;$('advanced-vendor').value=d.vendor;$('advanced-product').value=d.product;
+    for(const group of ['training','holdout','negatives']) $('advanced-'+group).value=d[group].join('\n');
+    invalidateAdvancedPreview();
+    $('advanced-discover').click();
+  } catch(e) {toast(e.message,true);}
+});

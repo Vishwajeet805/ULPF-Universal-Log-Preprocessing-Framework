@@ -12,9 +12,10 @@ from fastapi.responses import FileResponse, Response, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from .errors import ContractError, SecurityError, InvalidPayloadError
+from .intelligent_onboarding import analyze_samples, prepare_candidate
 from .onboarding import analyze_payload, preview_mapping, validate_configured_sample
 from .pipeline import CoreEngine
 from .interoperability import PROFILES, SchemaViolation, project
@@ -78,6 +79,34 @@ class OnboardingFixtureValidationRequest(BaseModel):
     vendor: str = Field(default="Unknown", min_length=1, max_length=100)
     product: str = Field(default="Unknown", min_length=1, max_length=100)
     plugin_id: str = Field(default="draft_plugin", min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+
+
+class DiscoveryRequest(BaseModel):
+    samples: list[str] = Field(min_length=1, max_length=100)
+
+
+class IntelligentCandidateRequest(BaseModel):
+    training: list[str] = Field(min_length=2, max_length=30)
+    holdout: list[str] = Field(min_length=1, max_length=20)
+    negatives: list[str] = Field(min_length=2, max_length=30)
+    plugin_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    vendor: str = Field(min_length=1, max_length=100)
+    product: str = Field(min_length=1, max_length=100)
+    identity_key: str = Field(min_length=1, max_length=256)
+    mappings: dict[str, str] = Field(min_length=1, max_length=16)
+
+
+class IntelligentApprovalRequest(BaseModel):
+    approved: StrictBool
+
+    @field_validator("approved")
+    @classmethod
+    def explicit_approval(cls, value):
+        if value is not True:
+            raise ValueError("explicit approval is required")
+        return value
+
+    spec_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class VersionCreateRequest(BaseModel):
@@ -586,6 +615,114 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     def audit(limit: int = Query(100, ge=1, le=1000)) -> list[dict[str, object]]:
         return store.list_audit(limit)
 
+    def check_onboarding_samples(samples):
+        try:
+            security_limits.validate_batch(samples)
+        except SecurityError as exc:
+            raise HTTPException(status_code=400 if isinstance(exc, InvalidPayloadError) else 413, detail=str(exc)) from exc
+
+    def intelligent_review(spec):
+        check_onboarding_samples(spec["training"] + spec["holdout"] + spec["negatives"])
+        try:
+            controls = (datasets_dir / "v2_phase3_network_decisions.log").read_text(encoding="utf-8").splitlines()
+            controls = [line for line in controls if line.strip()]
+        except OSError as exc:
+            raise HTTPException(503, "built-in onboarding controls unavailable") from exc
+        if not controls:
+            raise HTTPException(503, "built-in onboarding controls unavailable")
+        try:
+            review = prepare_candidate(spec, controls)
+        except (ValueError, TypeError, ContractError) as exc:
+            raise HTTPException(422, str(exc)) from exc
+        conflicts = []
+        if spec["plugin_id"] in registry._all_plugins:
+            conflicts.append({"plugin_id": spec["plugin_id"], "reason": "id already exists"})
+        for plugin_id, plugin in registry._all_plugins.items():
+            if any(evaluate_detection_rules(plugin.detection, payload, plugin_id=plugin_id)["matched"]
+                   for payload in spec["training"] + spec["holdout"]):
+                conflicts.append({"plugin_id": plugin_id, "reason": "existing detector matches a positive fixture"})
+        review["registry_conflicts"] = conflicts
+        review["ready_for_review"] = review["ready_for_review"] and not conflicts
+        return review
+
+    def persistent_onboarding():
+        if runtime.temporary:
+            raise HTTPException(503, "candidate persistence and approval require the offline local runtime")
+
+    @app.get("/api/v2/onboarding/demo")
+    def intelligent_demo():
+        try:
+            return json.loads((datasets_dir / "v2_phase4_onboarding.json").read_text(encoding="utf-8"))
+        except OSError as exc:
+            raise HTTPException(503, "onboarding demo corpus unavailable") from exc
+
+    @app.post("/api/v2/onboarding/discover")
+    def intelligent_discover(body: DiscoveryRequest):
+        check_onboarding_samples(body.samples)
+        return analyze_samples(body.samples)
+
+    @app.post("/api/v2/onboarding/candidates/preview")
+    def intelligent_preview(body: IntelligentCandidateRequest):
+        with registry.lock:
+            return intelligent_review(body.model_dump())
+
+    @app.post("/api/v2/onboarding/candidates", status_code=201)
+    def intelligent_save(body: IntelligentCandidateRequest):
+        persistent_onboarding()
+        spec = body.model_dump()
+        with registry.lock:
+            review = intelligent_review(spec)
+            if not review["ready_for_review"]:
+                raise HTTPException(422, "candidate has not passed all review gates; inspect preview")
+            candidate = store.save_intelligent_candidate(spec, review)
+            store.record_audit(actor="local_operator", action="INTELLIGENT_CANDIDATE_CREATED",
+                               object_type="onboarding_candidate", object_id=candidate["candidate_id"],
+                               details={"plugin_id": spec["plugin_id"], "spec_fingerprint": review["spec_fingerprint"]})
+            return candidate
+
+    @app.get("/api/v2/onboarding/candidates")
+    def intelligent_list(limit: int = Query(50, ge=1, le=200)):
+        persistent_onboarding()
+        return store.list_intelligent_candidates(limit)
+
+    @app.get("/api/v2/onboarding/candidates/{candidate_id}")
+    def intelligent_get(candidate_id: str):
+        persistent_onboarding()
+        candidate = store.get_intelligent_candidate(candidate_id)
+        if not candidate:
+            raise HTTPException(404, "candidate not found")
+        return candidate
+
+    @app.post("/api/v2/onboarding/candidates/{candidate_id}/approve")
+    def intelligent_approve(candidate_id: str, body: IntelligentApprovalRequest):
+        persistent_onboarding()
+        with registry.lock:
+            candidate = intelligent_get(candidate_id)
+            if candidate["status"] != "DRAFT_REVIEW_REQUIRED":
+                raise HTTPException(409, "candidate already registered")
+            spec = candidate["spec"]
+            review = intelligent_review(spec)
+            if (body.spec_fingerprint != review["spec_fingerprint"] or
+                    body.spec_fingerprint != candidate["review"]["spec_fingerprint"]):
+                raise HTTPException(409, "candidate fingerprint mismatch; review the saved candidate")
+            if not review["ready_for_review"]:
+                raise HTTPException(409, "candidate no longer passes current registry and fixture gates")
+            manifest = {"id": spec["plugin_id"], "version": "1.0.0", "vendor": spec["vendor"],
+                        "product": spec["product"], "format": "structured_v1", "enabled": True,
+                        "parser": {"file": "parser.py", "function": "parse"},
+                        "detection": "detection.yaml", "mappings": "mappings.yaml"}
+            try:
+                registry.write_plugin(spec["plugin_id"], manifest=manifest, detection=review["detection"],
+                                      mappings=review["mapping_config"], fixtures=spec["training"] + spec["holdout"],
+                                      parser_kind="structured_v1")
+            except ContractError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            store.mark_intelligent_registered(candidate_id)
+            store.record_audit(actor="local_operator", action="INTELLIGENT_PARSER_APPROVED",
+                               object_type="plugin", object_id=spec["plugin_id"],
+                               details={"candidate_id": candidate_id, "spec_fingerprint": body.spec_fingerprint})
+            return registry.plugin_summary(spec["plugin_id"])
+
     @app.post("/api/v1/onboarding/analyze")
     def onboarding_analyze(body: OnboardingAnalyzeRequest) -> dict[str, object]:
         try:
@@ -687,6 +824,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
 
     def draft_detection(draft, submitted):
         rules = submitted if submitted is not None else draft["analysis"].get("suggested_detection", {"rules": {}})
+        if "structured_signature" in rules:
+            raise ContractError("structured signatures require the multi-sample review workflow")
         if not isinstance(rules.get("rules"), dict):
             raise ContractError("detection.rules must be an object")
         if set(rules["rules"]) - {"all_contains", "any_contains", "none_contains"}:
