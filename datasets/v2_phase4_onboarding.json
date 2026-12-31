@@ -1,0 +1,28 @@
+{
+  "plugin_id": "edge_phase4_demo",
+  "vendor": "Acme",
+  "product": "Edge V4",
+  "identity_key": "vendor",
+  "training": [
+    "vendor=AcmeEdgeV4 timestamp=2026-12-20T10:00:01Z srcip=192.0.2.1 dstip=198.51.100.1 action=allow protocol=tcp srcport=45001 dstport=443",
+    "vendor=AcmeEdgeV4 timestamp=2026-12-20T10:00:02Z srcip=192.0.2.2 dstip=198.51.100.2 action=deny protocol=tcp srcport=45002 dstport=443",
+    "vendor=AcmeEdgeV4 timestamp=2026-12-20T10:00:03Z srcip=192.0.2.3 dstip=198.51.100.3 action=allow protocol=tcp srcport=45003 dstport=443"
+  ],
+  "holdout": [
+    "vendor=AcmeEdgeV4 timestamp=2026-12-20T10:00:04Z srcip=192.0.2.4 dstip=198.51.100.4 action=deny protocol=tcp srcport=45004 dstport=443",
+    "vendor=AcmeEdgeV4 timestamp=2026-12-20T10:00:05Z srcip=192.0.2.5 dstip=198.51.100.5 action=allow protocol=tcp srcport=45005 dstport=443"
+  ],
+  "negatives": [
+    "vendor=AnotherEdge timestamp=2026-12-20T10:00:06Z srcip=192.0.2.6 dstip=198.51.100.6 action=deny protocol=tcp srcport=45006 dstport=443",
+    "unrelated authentication message at 10:00"
+  ],
+  "mappings": {
+    "timestamp": "@timestamp",
+    "srcip": "source.ip",
+    "dstip": "destination.ip",
+    "action": "event.action",
+    "protocol": "network.transport",
+    "srcport": "source.port",
+    "dstport": "destination.port"
+  }
+}

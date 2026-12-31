@@ -294,6 +294,33 @@
       </section>
 
       <section class="screen" id="screen-onboarding">
+        <article class="panel" id="intelligent-onboarding">
+          <div class="panel-head"><div><p class="eyebrow">MULTI-SAMPLE · OFFLINE</p><h3>Intelligent parser onboarding</h3></div><button id="advanced-demo" class="button small">Load demo samples</button></div>
+          <p class="muted">Discover recurring templates across samples. Register only structured network-decision logs after typed field, independent holdout and negative-control checks. One event per line.</p>
+          <div class="form-grid">
+            <label>Plugin ID<input id="advanced-plugin" placeholder="edge_gateway" /></label>
+            <label>Vendor<input id="advanced-vendor" placeholder="Vendor" /></label>
+            <label>Product<input id="advanced-product" placeholder="Product" /></label>
+          </div>
+          <div class="two-col">
+            <div><label for="advanced-training">Training samples (2+)</label><textarea id="advanced-training" class="log-input compact-input" spellcheck="false" placeholder="Two or more distinct JSON or key=value logs"></textarea></div>
+            <div><label for="advanced-holdout">Independent holdout (1+)</label><textarea id="advanced-holdout" class="log-input compact-input" spellcheck="false" placeholder="Unseen logs from the same source"></textarea></div>
+          </div>
+          <label for="advanced-negatives">Negative controls (2+, include a different identity with the same field shape)</label>
+          <textarea id="advanced-negatives" class="log-input compact-input" spellcheck="false" placeholder="Other sources that must not match"></textarea>
+          <div class="button-row"><button id="advanced-discover" class="button primary">Discover templates &amp; suggest mappings</button></div>
+          <div class="two-col">
+            <div><label for="advanced-identity">Stable source identity</label><select id="advanced-identity"><option value="">Discover first</option></select><pre id="advanced-discovery" class="mini-code tall">No discovery yet.</pre></div>
+            <div><label for="advanced-mappings">Editable source → UES mapping (JSON)</label><textarea id="advanced-mappings" class="log-input compact-input" spellcheck="false">{}</textarea><div class="button-row"><button id="advanced-validate" class="button">Validate candidate</button><button id="advanced-save" class="button primary" disabled>Save reviewed candidate</button></div></div>
+          </div>
+          <div class="two-col">
+            <div><h3>Validation results</h3><pre id="advanced-preview" class="mini-code tall">Not run</pre></div>
+            <div><h3>Saved candidates</h3><select id="advanced-candidates"><option value="">Select saved candidate</option></select><button id="advanced-load" class="button small">Load saved review</button><pre id="advanced-review" class="mini-code tall">No saved candidate selected.</pre>
+              <label><input type="checkbox" id="advanced-confirm" disabled /> I approve the exact saved candidate and tests.</label>
+              <div class="button-row"><button id="advanced-approve" class="button primary" disabled>Approve &amp; register parser</button></div><span id="advanced-status" class="badge subtle">Not registered</span>
+            </div>
+          </div>
+        </article>
         <div class="two-col onboarding-top">
           <article class="panel">
             <div class="panel-head"><div><p class="eyebrow">UNKNOWN EVENT</p><h3>Payload & structure detection</h3></div><button id="load-unknown" class="button small">Load sample</button></div>

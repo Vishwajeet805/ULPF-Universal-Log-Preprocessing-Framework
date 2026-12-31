@@ -131,6 +131,16 @@ class SQLiteStore:
                     created_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS intelligent_candidates (
+                    candidate_id TEXT PRIMARY KEY,
+                    plugin_id TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    spec_json TEXT NOT NULL,
+                    review_json TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    approved_at TEXT
+                );
+
                 CREATE TABLE IF NOT EXISTS audit_log (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     actor TEXT NOT NULL,
@@ -599,6 +609,39 @@ class SQLiteStore:
                 (limit,),
             ).fetchall()
         return [dict(row) for row in rows]
+
+    def save_intelligent_candidate(self, spec: dict, review: dict) -> dict:
+        candidate_id = f"candidate_{uuid4().hex}"
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO intelligent_candidates VALUES (?,?,?,?,?,?,NULL)",
+                (candidate_id, spec["plugin_id"], _now(), json.dumps(spec, sort_keys=True),
+                 json.dumps(review, sort_keys=True), "DRAFT_REVIEW_REQUIRED"),
+            )
+        return self.get_intelligent_candidate(candidate_id)
+
+    def get_intelligent_candidate(self, candidate_id: str) -> dict | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM intelligent_candidates WHERE candidate_id=?", (candidate_id,)).fetchone()
+        if row is None:
+            return None
+        result = dict(row)
+        result["spec"] = json.loads(result.pop("spec_json"))
+        result["review"] = json.loads(result.pop("review_json"))
+        return result
+
+    def list_intelligent_candidates(self, limit: int = 50) -> list[dict]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT candidate_id,plugin_id,status,created_at,approved_at FROM intelligent_candidates ORDER BY created_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def mark_intelligent_registered(self, candidate_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE intelligent_candidates SET status=?,approved_at=? WHERE candidate_id=? AND status=?",
+                         ("REGISTERED", _now(), candidate_id, "DRAFT_REVIEW_REQUIRED"))
 
     def record_audit(
         self,

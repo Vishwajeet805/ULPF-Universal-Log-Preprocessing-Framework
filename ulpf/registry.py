@@ -17,6 +17,7 @@ import yaml
 from .errors import ContractError
 from .models import DetectionAttempt, DetectionResult
 from .security import SecurityLimits, safe_plugin_child
+from .structured import signature_matches, validate_signature
 
 
 REQUIRED_MANIFEST_KEYS = {
@@ -164,6 +165,21 @@ def evaluate_detection_rules(detection: dict[str, Any], payload: str, plugin_id:
         raise ContractError("detection confidence must be between 0 and 1")
     if not isinstance(rules, dict):
         raise ContractError("detection.rules must be an object")
+
+    signature = detection.get("structured_signature")
+    if signature is not None:
+        if rules:
+            raise ContractError("structured signatures cannot be combined with legacy marker rules")
+        try:
+            validate_signature(signature)
+            matched = signature_matches(signature, payload)
+        except ValueError as exc:
+            raise ContractError("invalid structured signature") from exc
+        return {
+            "plugin_id": plugin_id, "matched": matched, "confidence": confidence,
+            "evidence": ["structured_signature:exact_identity_and_required_fields"] if matched else [],
+            "failures": [] if matched else ["structured signature not matched"],
+        }
 
     allowed = {"all_contains", "any_contains", "none_contains", "all_regex", "any_regex", "regex"}
     if set(rules) - allowed:
@@ -363,6 +379,8 @@ class PluginRegistry:
                 if value:
                     count = len(value) if isinstance(value, list) else 1
                     summary_parts.append(f"{key}:{count}")
+        if p.detection.get("structured_signature"):
+            summary_parts.append("structured_signature:1")
         fixture_count = len(list((p.root / "fixtures").glob("*.log")))
         
         current_version = p.manifest["version"]
@@ -423,6 +441,7 @@ class PluginRegistry:
         detection: dict[str, Any],
         mappings: dict[str, Any],
         fixtures: list[str],
+        parser_kind: str = "legacy",
     ) -> Path:
         """Materialize an onboarding draft as a real plugin directory — the
         same manifest/detection/mappings/parser/fixtures shape as every
@@ -432,6 +451,10 @@ class PluginRegistry:
         plugin_dir = self.root / plugin_id
         if plugin_dir.exists():
             raise ContractError(f"a parser directory already exists for id: {plugin_id}")
+        if parser_kind not in {"legacy","structured_v1"}:
+            raise ContractError("unsupported trusted parser template")
+        source = (Path(__file__).with_name("structured.py").read_text(encoding="utf-8")
+                  if parser_kind == "structured_v1" else GENERIC_PARSER_SOURCE)
         clean_fixtures = [f for f in fixtures if f and f.strip()]
         if not clean_fixtures:
             raise ContractError("at least one fixture log is required to register a parser")
@@ -446,7 +469,7 @@ class PluginRegistry:
                     if len(data.encode("utf-8")) > self.security_limits.max_plugin_file_bytes:
                         raise ContractError(f"plugin configuration too large: {filename}")
                     (staged / filename).write_text(data, encoding="utf-8")
-                (staged / "parser.py").write_text(GENERIC_PARSER_SOURCE, encoding="utf-8")
+                (staged / "parser.py").write_text(source, encoding="utf-8")
                 fixtures_dir = staged / "fixtures"
                 fixtures_dir.mkdir()
                 for index, sample in enumerate(clean_fixtures, start=1):

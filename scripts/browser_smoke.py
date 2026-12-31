@@ -127,6 +127,30 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             expect(page.locator('#ingest-text')).to_have_value(phase3_payload)
             page.locator('#process-batch').click()
             expect(page.locator('#batch-summary')).to_have_text('18 stored · 0 quarantined')
+            # Phase 4: multi-sample discovery, immutable review and human approval.
+            spec=json.loads((ROOT/'datasets/v2_phase4_onboarding.json').read_text())
+            page.locator('[data-screen="onboarding"]').click()
+            for field in ('plugin','vendor','product'):
+                page.locator('#advanced-'+field).fill(spec['plugin_id' if field=='plugin' else field])
+            for field in ('training','holdout','negatives'):
+                page.locator('#advanced-'+field).fill('\n'.join(spec[field]))
+            page.locator('#advanced-discover').click()
+            expect(page.locator('#advanced-identity')).to_have_value('vendor')
+            expect(page.locator('#advanced-discovery')).to_contain_text('mapping_evidence')
+            page.locator('#advanced-validate').click()
+            expect(page.locator('#advanced-save')).to_be_enabled()
+            expect(page.locator('#advanced-preview')).to_contain_text('"ready_for_review": true')
+            page.locator('#advanced-save').click()
+            expect(page.locator('#advanced-status')).to_have_text('DRAFT_REVIEW_REQUIRED')
+            expect(page.locator('#advanced-approve')).to_be_disabled()
+            page.locator('#advanced-confirm').check()
+            expect(page.locator('#advanced-approve')).to_be_enabled()
+            page.locator('#advanced-approve').click()
+            expect(page.locator('#advanced-status')).to_have_text('REGISTERED')
+            page.locator('[data-screen="ingestion"]').click()
+            page.locator('#ingest-text').fill(spec['holdout'][0])
+            page.locator('#process-paste').click()
+            expect(page.locator('#batch-summary')).to_have_text('1 stored · 0 quarantined')
             snapshots=[]
             for width,height in [(1440,900),(390,844)]:
                 page.set_viewport_size({'width':width,'height':height})
