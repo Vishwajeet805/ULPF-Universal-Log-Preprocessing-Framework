@@ -12,6 +12,8 @@ from fastapi.responses import FileResponse, Response, JSONResponse
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+from . import __version__
 from pydantic import BaseModel, Field, StrictBool, field_validator
 
 from .errors import ContractError, SecurityError, InvalidPayloadError
@@ -178,15 +180,20 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
 
     app = FastAPI(
         lifespan=lifespan,
-        title="ULPF Prototype",
-        version="1.0.0",
-        description="Vendor-agnostic, lossless cyber-event translation layer — final SIH hackathon-ready prototype.",
+        title="ULPF V2",
+        version=__version__,
+        description="Vendor-neutral security log preprocessing and evidence-preserving normalization; release candidate.",
     )
     app.add_middleware(RequestGuard, limits=security_limits,
                        username=os.getenv("ULPF_OPERATOR_USERNAME", "operator"),
                        password=os.getenv("ULPF_OPERATOR_PASSWORD"),
                        require_auth=bool(os.getenv("VERCEL")) or os.getenv("ULPF_REQUIRE_AUTH") == "1",
                        directory=directory, audit=store.record_audit if ledger else None)
+    # Outer guard enabled by the portable launcher. Remote deployments need
+    # their own authenticated HTTPS proxy and host policy.
+    local_host_guard = os.getenv("ULPF_LOCAL_HOST_GUARD") == "1"
+    if local_host_guard:
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"], www_redirect=False)
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
         # Never echo raw log input (including malformed Unicode) in an error.
@@ -219,6 +226,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
             "status": "ok",
             "plugins": len(registry.plugins),
             "phase": 6,
+            "version": __version__,
+            "local_host_guard": local_host_guard,
             "forensic_ledger": ledger is not None,
             "rbac_configured": directory is not None,
             "offline_core": True,

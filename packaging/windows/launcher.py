@@ -13,7 +13,13 @@ import webbrowser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DATA = Path(os.environ.get("ULPF_DATA_DIR") or (Path(os.environ.get("LOCALAPPDATA", ROOT)) / "ULPF" / "data")).resolve()
+def resolve_data_dir():
+    # Never reuse the historical V1 portable folder implicitly.
+    return Path(os.environ.get("ULPF_DATA_DIR") or
+                (Path(os.environ.get("LOCALAPPDATA", ROOT)) / "ULPF-V2" / "data")).resolve()
+
+
+DATA = resolve_data_dir()
 
 
 def main() -> int:
@@ -44,6 +50,7 @@ def main() -> int:
         token = secrets.token_hex(16)
         try:
             os.environ["ULPF_DATA_DIR"] = str(DATA)
+            os.environ["ULPF_LOCAL_HOST_GUARD"] = "1"
             os.environ.pop("VERCEL", None)
             # Bundle the source separately from writable data; do not use stale overrides.
             os.environ.pop("ULPF_DB_PATH", None)

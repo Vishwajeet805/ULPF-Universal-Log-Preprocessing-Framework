@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+import urllib.error
 import zipfile
 from pathlib import Path
 
@@ -38,8 +39,16 @@ def main():
             archive.extractall(root)
         package = root / "ULPF-Offline-Windows-x64"
         assert (package / SBOM).read_bytes() == (dist / SBOM).read_bytes()
-        data = root / "persistent data"
-        env = dict(os.environ, ULPF_DATA_DIR=str(data))
+        assert json.loads((dist / SBOM).read_text())["metadata"]["component"]["version"] == "2.0.0rc1"
+        # Exercise the default isolated V2 folder rather than an override.
+        localappdata = root / "user profile"
+        legacy = localappdata / "ULPF" / "data"
+        legacy.mkdir(parents=True)
+        marker = legacy / "v1-preserve.txt"
+        marker.write_bytes(b"V1 must stay untouched")
+        data = localappdata / "ULPF-V2" / "data"
+        env = dict(os.environ, LOCALAPPDATA=str(localappdata))
+        env.pop("ULPF_DATA_DIR", None)
         command = [str(package / "runtime" / "python.exe"), str(package / "launcher.py")]
         # Ensure default port is occupied while the packaged launcher starts.
         with socket.socket() as conflict:
@@ -62,6 +71,14 @@ def main():
                         raise RuntimeError("Packaged launcher startup timed out.")
                     assert not url.endswith(":8000"), url
                     assert health["runtime_mode"] == "portable"
+                    assert health["version"] == "2.0.0rc1"
+                    assert health["local_host_guard"] is True
+                    try:
+                        OPENER.open(urllib.request.Request(url + "/health", headers={"Host": "untrusted.invalid"}), timeout=5)
+                    except urllib.error.HTTPError as exc:
+                        assert exc.code == 400
+                    else:
+                        raise AssertionError("portable host guard did not reject untrusted hostname")
                     assert health["plugins"] == 9 + iteration
                     assert health["forensic_ledger"] is True
                     assert request(url,"/api/v3/forensics/verify")["status"]=="PASS"
@@ -98,7 +115,8 @@ def main():
                     if proc.poll() is None:
                         proc.terminate()
                         proc.wait(timeout=10)
-    print("Windows bundled runtime smoke and restart persistence passed.")
+        assert list(legacy.iterdir()) == [marker] and marker.read_bytes() == b"V1 must stay untouched"
+    print("Windows bundled runtime smoke, V1 data isolation, local host guard and restart persistence passed.")
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tomllib
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -50,7 +51,10 @@ def main():
     (app / "scripts").mkdir()
     shutil.copy2(ROOT / "scripts" / "manage_users.py", app / "scripts")
     (app / "reports").mkdir()
-    shutil.copy2(ROOT / "reports" / "phase4_benchmark.json", app / "reports")
+    # Bundle reviewed aggregate evidence, not private datasets or keys.
+    for pattern in ("v2_*.json", "v2_*.md", "phase4_benchmark.json"):
+        for evidence in sorted((ROOT / "reports").glob(pattern)):
+            shutil.copy2(evidence, app / "reports")
     for name in ("launcher.py", "START_ULPF.cmd", "STOP_ULPF.cmd", "README.txt"):
         shutil.copy2(PACKAGING / name, STAGE / name)
     shutil.copy2(ROOT / "README.md", app)
@@ -61,7 +65,8 @@ def main():
     # Actual installed wheel inventory, not the build machine's pip freeze.
     from release_proof import build_sbom, sign_bundle, verify_bundle, fingerprint, SBOM, PUBLIC
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-    build_sbom(packages, VERSION, OUT / SBOM)
+    application_version = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    build_sbom(packages, VERSION, OUT / SBOM, application_version=application_version)
     shutil.copy2(OUT / SBOM, STAGE / SBOM)
     archive = Path(shutil.make_archive(str(OUT / "ULPF-Offline-Windows-x64"), "zip", OUT, STAGE.name))
     (OUT / "SHA256SUMS.txt").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="utf-8")

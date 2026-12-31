@@ -30,6 +30,7 @@ def main():
     parser.add_argument("--batch-size", type=int, default=100)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--seal", action="store_true", help="Enable V2 forensic ledger and verify all seals outside timed ingestion")
     args = parser.parse_args()
     if min(args.events, args.batch_size, args.runs) < 1 or args.batch_size > 10000:
         parser.error("positive counts required; batch size <= 10000")
@@ -48,6 +49,16 @@ def main():
             path = Path(tmp) / "benchmark.db"
             store = SQLiteStore(path)
             engine = CoreEngine(store, PluginRegistry(root / "plugins"))
+            ledger = None
+            if args.seal:
+                from ulpf.forensics import ForensicLedger
+                from ulpf.queue import DurableQueue
+                from ulpf.collectors import CollectorManager
+                from ulpf.siem import SiemExport
+                queue = DurableQueue(store, engine)
+                CollectorManager(queue, Path(tmp) / "collector-inputs")
+                SiemExport(store, Path(tmp) / "siem-outbox")
+                ledger = ForensicLedger(store)
             latencies = []
             with closing(sqlite3.connect(path)) as conn:
                 journal = conn.execute("PRAGMA journal_mode").fetchone()[0]
@@ -69,14 +80,19 @@ def main():
                 quarantined = conn.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0]
                 pending = conn.execute("SELECT COUNT(*) FROM raw_events WHERE status NOT IN ('STORED','QUARANTINED')").fetchone()[0]
             assert raw == stored == result_count == args.events and quarantined == pending == 0
+            verification = ledger.verify() if ledger else None
+            if verification is not None and (verification["status"] != "PASS" or verification["scanned"] != 2 * args.events):
+                raise RuntimeError("full forensic verification failed or incomplete")
             runs.append({"run": i + 1, "duration_seconds": round(duration, 6),
                          "events_per_second": round(args.events / duration, 2),
                          "batch_latency_p50_ms": round(percentile(latencies, .5), 3),
                          "batch_latency_p95_ms": round(percentile(latencies, .95), 3),
-                         "raw": raw, "stored": stored, "quarantined": quarantined, "pending": pending})
+                         "raw": raw, "stored": stored, "quarantined": quarantined, "pending": pending,
+                         "forensic_verification": verification})
     result = {"events_per_run": args.events, "batch_size": args.batch_size, "run_count": args.runs,
               "corpus": "datasets/judge_demo.log", "corpus_sha256": hashlib.sha256(corpus_bytes).hexdigest(),
-              "corpus_event_count": len(corpus), "method": "fresh SQLite DB per run; repeated ordered synthetic corpus; timed core ingestion only",
+              "corpus_event_count": len(corpus), "method": "fresh SQLite DB per run; repeated ordered synthetic corpus; timed core ingestion only (verification excluded)",
+              "forensic_ledger_enabled": args.seal,
               "environment": {"python": platform.python_version(), "sqlite": sqlite3.sqlite_version,
                               "platform": platform.platform(), "logical_cpus": os.cpu_count(),
                               "sqlite_journal_mode": journal, "sqlite_synchronous": synchronous,

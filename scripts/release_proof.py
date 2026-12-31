@@ -45,7 +45,7 @@ def write_new(path, body, mode=0o644):
         f.write(body)
 
 
-def build_sbom(site_packages, python_version, target):
+def build_sbom(site_packages, python_version, target, *, application_version="V2-phase7-candidate"):
     """Inventory installed metadata from the actual package staging directory."""
     components = [{"type": "platform", "name": "CPython", "version": python_version,
                    "bom-ref": f"cpython:{python_version}"}]
@@ -66,8 +66,8 @@ def build_sbom(site_packages, python_version, target):
     if not seen:
         raise ValueError("no installed distribution metadata")
     bom = {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
-           "metadata": {"component": {"type": "application", "name": "ULPF", "version": "V2-phase7-candidate",
-                                      "bom-ref": "ulpf:v2-phase7"}},
+           "metadata": {"component": {"type": "application", "name": "ULPF", "version": application_version,
+                                      "bom-ref": f"ulpf:{application_version}"}},
            "components": components}
     Path(target).write_bytes(canonical(bom))
     return bom

@@ -1,0 +1,86 @@
+{
+  "events_per_run": 500,
+  "batch_size": 100,
+  "run_count": 3,
+  "corpus": "datasets/judge_demo.log",
+  "corpus_sha256": "162c5027e3e763e35ab4c2b3983aa395d3a0cbaeebbe9e3ec50725ebfb1c9c17",
+  "corpus_event_count": 10,
+  "method": "fresh SQLite DB per run; repeated ordered synthetic corpus; timed core ingestion only (verification excluded)",
+  "forensic_ledger_enabled": true,
+  "environment": {
+    "python": "3.12.16",
+    "sqlite": "3.55.0",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "logical_cpus": 9,
+    "sqlite_journal_mode": "delete",
+    "sqlite_synchronous": 2,
+    "dependencies": {
+      "fastapi": "0.128.2",
+      "pydantic": "2.13.4",
+      "PyYAML": "6.0.3"
+    }
+  },
+  "median_events_per_second": 1424.46,
+  "runs": [
+    {
+      "run": 1,
+      "duration_seconds": 0.42672,
+      "events_per_second": 1171.73,
+      "batch_latency_p50_ms": 82.267,
+      "batch_latency_p95_ms": 101.452,
+      "raw": 500,
+      "stored": 500,
+      "quarantined": 0,
+      "pending": 0,
+      "forensic_verification": {
+        "status": "PASS",
+        "scanned": 1000,
+        "total_seals": 1000,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "key_id": "1e5191ccd6f2172556256336",
+        "anchored": false
+      }
+    },
+    {
+      "run": 2,
+      "duration_seconds": 0.351011,
+      "events_per_second": 1424.46,
+      "batch_latency_p50_ms": 70.985,
+      "batch_latency_p95_ms": 73.839,
+      "raw": 500,
+      "stored": 500,
+      "quarantined": 0,
+      "pending": 0,
+      "forensic_verification": {
+        "status": "PASS",
+        "scanned": 1000,
+        "total_seals": 1000,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "key_id": "edbca19ed6ec23e0ca13adad",
+        "anchored": false
+      }
+    },
+    {
+      "run": 3,
+      "duration_seconds": 0.345441,
+      "events_per_second": 1447.42,
+      "batch_latency_p50_ms": 67.081,
+      "batch_latency_p95_ms": 78.667,
+      "raw": 500,
+      "stored": 500,
+      "quarantined": 0,
+      "pending": 0,
+      "forensic_verification": {
+        "status": "PASS",
+        "scanned": 1000,
+        "total_seals": 1000,
+        "mismatch_count": 0,
+        "mismatches": [],
+        "key_id": "0a8cd97cf489d9b10c4a6718",
+        "anchored": false
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-# Phase 4 Prototype Security Model
+# Prototype security model (historical Phase 4 controls with V2 notes)
 
 Implemented controls:
 
@@ -14,3 +14,7 @@ Implemented controls:
 - unknown and malformed data fail closed into quarantine.
 
 The prototype contains no API that executes uploaded log contents or arbitrary onboarding code.
+
+## V2 release candidate
+
+See [V2 architecture trust boundaries](V2_RELEASE_ARCHITECTURE.md), [security and forensic controls](../development/V2_PHASE_6_SECURITY_FORENSICS.md) and [release acceptance gates](../development/V2_RELEASE_RUNBOOK.md). Portable startup isolates V2 data and restricts HTTP Host to loopback names. Optional RBAC is not automatic; trusted Python plugins execute in-process, and HMAC checkpoint verification requires protected key custody. Do not use on shared or network-reachable hosts without configuration.

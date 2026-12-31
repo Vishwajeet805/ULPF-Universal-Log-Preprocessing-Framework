@@ -2,6 +2,8 @@
 
 [Project README](../README.md) · [Local setup and hardening](development/MINOR_PROJECT_HARDENING.md)
 
+Start with the [V2 RC1 release runbook](development/V2_RELEASE_RUNBOOK.md), [current architecture](architecture/V2_RELEASE_ARCHITECTURE.md), [judge kit](demo/V2_JUDGE_KIT.md) and [release QA](../reports/v2_release_qa.md).
+
 This index organizes existing documentation. Historical phase records and roadmap plans are not guarantees of current implementation. Paths in command examples are repository-root relative unless otherwise stated.
 
 ## Architecture
@@ -21,6 +23,11 @@ This index organizes existing documentation. Historical phase records and roadma
 - [V2 Phase 1: performance and evidence foundation](development/V2_PHASE_1_FOUNDATION.md)
 - [V2 Phase 2: reliable asynchronous ingestion](development/V2_PHASE_2_DURABLE_QUEUE.md)
 - [V2 Phase 3: parser coverage and schema interoperability](development/V2_PHASE_3_SCHEMA_INTEROPERABILITY.md)
+- [V2 Phase 4: intelligent onboarding](development/V2_PHASE_4_INTELLIGENT_ONBOARDING.md)
+- [V2 Phase 5: live collection and SIEM](development/V2_PHASE_5_LIVE_COLLECTORS_SIEM.md)
+- [V2 Phase 6: security and forensics](development/V2_PHASE_6_SECURITY_FORENSICS.md)
+- [V2 Phase 7: final validation](development/V2_PHASE_7_FINAL_VALIDATION.md)
+- [V2 competitor lessons](development/V2_COMPETITIVE_COMPARISON.md)
 
 - [Offline distribution development tracker](development/OFFLINE_DISTRIBUTION_TRACKER.md)
 - [Offline candidate release notes](development/OFFLINE_CANDIDATE_RELEASE_NOTES.md)

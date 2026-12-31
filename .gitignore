@@ -10,3 +10,12 @@ dist/
 *.forensic.key
 users.json
 security-private/
+
+# Local release material and transient database sidecars
+.env
+.env.local
+.venv*/
+*.db-wal
+*.db-shm
+release-key.pem
+ULPF-Release-Private/
