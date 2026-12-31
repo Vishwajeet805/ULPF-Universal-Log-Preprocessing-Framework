@@ -4,6 +4,11 @@ import os
 import base64
 import binascii
 import hmac
+import time
+import threading
+from urllib.parse import urlsplit
+from starlette.concurrency import run_in_threadpool
+from .rbac import request_actor, authorize
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -93,34 +98,89 @@ class RequestGuard:
 
     Use HTTPS when password protection is enabled outside localhost.
     """
-    def __init__(self, app, *, limits: SecurityLimits, username: str, password: str | None, require_auth: bool):
+    def __init__(self, app, *, limits: SecurityLimits, username: str, password: str | None, require_auth: bool, directory=None, audit=None):
         self.app = app
         self.limits = limits
         self.username = username
         self.password = password
         self.require_auth = require_auth
+        self.directory = directory
+        self.audit = audit
+        self.failures = {}
+        self.lock = threading.Lock()
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
             return await self.app(scope, receive, send)
         path = scope["path"]
         headers = dict(scope.get("headers", []))
-        if path != "/health":
-            if self.require_auth and not self.password:
-                return await JSONResponse({"detail": "Set ULPF_OPERATOR_PASSWORD before hosted use"}, status_code=503)(scope, receive, send)
-            if self.password:
-                try:
-                    scheme, encoded = headers.get(b"authorization", b"").split(b" ", 1)
-                    credentials = base64.b64decode(encoded, validate=True) if scheme.lower() == b"basic" else b""
-                    allowed = hmac.compare_digest(credentials, f"{self.username}:{self.password}".encode())
-                except (ValueError, binascii.Error):
-                    allowed = False
-                if not allowed:
-                    return await JSONResponse({"detail": "Operator authentication required"}, status_code=401, headers={"WWW-Authenticate": 'Basic realm="ULPF", charset="UTF-8"'})(scope, receive, send)
-
-        if scope["method"] not in {"POST", "PATCH", "PUT"}:
+        if path == "/health":
             return await self.app(scope, receive, send)
-        if headers.get(b"sec-fetch-site") == b"cross-site":
+        actor, role, mode = self.username, "admin", "legacy-local"
+        if self.directory or self.password:
+            allowed = False
+            try:
+                scheme, encoded = headers.get(b"authorization", b"").split(b" ", 1)
+                credentials = base64.b64decode(encoded, validate=True) if scheme.lower() == b"basic" and len(encoded)<=2048 else b""
+                if self.directory:
+                    username, password = credentials.decode("utf-8").split(":",1)
+                    peer = (scope.get("client") or ("unknown",0))[0]
+                    now = time.monotonic()
+                    with self.lock:
+                        self.failures = {k:v for k,v in self.failures.items() if now-v[0]<60}
+                        blocked = self.failures.get(peer,(0,0))[1]>=8
+                    if blocked:
+                        return await JSONResponse({"detail":"Authentication rate limit"},status_code=429,headers={"Retry-After":"60"})(scope,receive,send)
+                    found = await run_in_threadpool(self.directory.authenticate, username, password)
+                    if found:
+                        actor,role,mode=username,found,"rbac";allowed=True
+                        with self.lock: self.failures.pop(peer,None)
+                    else:
+                        with self.lock:
+                            if peer not in self.failures and len(self.failures)>=1024: self.failures.pop(next(iter(self.failures)))
+                            first,count=self.failures.get(peer,(now,0));self.failures[peer]=(first,count+1)
+                else:
+                    allowed = hmac.compare_digest(credentials, f"{self.username}:{self.password}".encode())
+                    mode="legacy-password"
+            except (ValueError, binascii.Error, UnicodeError):
+                allowed=False
+            if not allowed:
+                return await JSONResponse({"detail":"Operator authentication required"},status_code=401,headers={"WWW-Authenticate":'Basic realm="ULPF", charset="UTF-8"'})(scope,receive,send)
+        elif self.require_auth:
+            return await JSONResponse({"detail":"Set ULPF_OPERATOR_PASSWORD before hosted use"},status_code=503)(scope,receive,send)
+        scope.setdefault("state",{})["principal"]={"actor":actor,"role":role,"mode":mode}
+        token=request_actor.set(actor if mode=="rbac" else None)
+        try:
+            if not authorize(role,scope["method"],path):
+                if self.audit:
+                    await run_in_threadpool(self.audit,actor=actor,action="ACCESS_DENIED",object_type="api",object_id="restricted",details={"method":scope["method"],"role":role})
+                return await JSONResponse({"detail":"Role not permitted"},status_code=403)(scope,receive,send)
+            # Record authenticated state-changing access before dispatch; no bodies or credentials.
+            tracked=mode=="rbac" and scope["method"] in {"POST","PATCH","PUT","DELETE"} and bool(self.audit)
+            if tracked:
+                await run_in_threadpool(self.audit,actor=actor,action="API_REQUEST",object_type="api",object_id="mutation",details={"method":scope["method"],"role":role})
+            async def audited_send(message):
+                if tracked and message["type"]=="http.response.start":
+                    route=getattr(scope.get("route"),"path","unknown")
+                    await run_in_threadpool(self.audit,actor=actor,action="API_RESULT",object_type="api",object_id=route,details={"status":message["status"],"method":scope["method"]})
+                await send(message)
+            return await self._dispatch(scope,receive,audited_send)
+        finally:
+            request_actor.reset(token)
+
+    async def _dispatch(self,scope,receive,send):
+        path=scope["path"]
+        headers=dict(scope.get("headers",[]))
+        if scope["method"] not in {"POST", "PATCH", "PUT", "DELETE"}:
+            return await self.app(scope, receive, send)
+        origin=headers.get(b"origin")
+        if origin:
+            try:
+                parsed=urlsplit(origin.decode("ascii"))
+                same_origin=parsed.scheme in {"http","https"} and parsed.netloc.lower()==headers.get(b"host",b"").decode("ascii").lower() and not parsed.path and not parsed.query and not parsed.fragment
+            except (ValueError,UnicodeError): same_origin=False
+        else: same_origin=True
+        if headers.get(b"sec-fetch-site") == b"cross-site" or not same_origin:
             return await JSONResponse({"detail": "Cross-site writes are not permitted"}, status_code=403)(scope, receive, send)
         # JSON escaping can expand UTF-8 bytes up to sixfold; bound wire size
         # before FastAPI constructs the parsed request.

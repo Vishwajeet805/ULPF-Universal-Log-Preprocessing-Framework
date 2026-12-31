@@ -2,7 +2,7 @@ from scripts.final_gate import run_rehearsal
 
 def test_final_judge_rehearsal_gate():
     r = run_rehearsal(1)
-    assert r['health_phase'] == 5
+    assert r['health_phase'] == 6
     assert r['stored'] == 10
     assert r['deny_filter_count'] == 5
     assert r['deny_vendor_count'] == 5

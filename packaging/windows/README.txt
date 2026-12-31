@@ -27,3 +27,21 @@ See app/docs for technical details. Hosted demonstrations are temporary; this
 offline build keeps parser registrations and data on disk.
 
 This package is a release candidate until the Windows verification gate passes.
+
+Phase 6 security and forensics:
+The persistent database automatically creates a matching .forensic.key.
+Back up the database AND its original key while ULPF is stopped. Store the key
+under restricted Windows ACLs, separately from routine database copies.
+Do not delete or regenerate the key; a mismatch causes startup to fail.
+Use Security / Forensics to verify receipts and save signed checkpoints to an
+independent protected location. Retention review/holds never delete evidence.
+
+Optional RBAC: before launching, create the private user directory from CMD:
+  runtime\python.exe app\scripts\manage_users.py "%LOCALAPPDATA%\ULPF\users.json" admin admin
+  set "ULPF_RBAC_FILE=%LOCALAPPDATA%\ULPF\users.json"
+  START_ULPF.cmd
+Use distinct users and roles admin, analyst, auditor or ingestor. Restart after
+account changes. Without a directory or operator password, this remains an
+unauthenticated local prototype. Use HTTPS for remote API access. Mutual TLS
+collector requires ULPF_TLS_CERT, ULPF_TLS_KEY and ULPF_TLS_CA set to real
+deployment certificates/keys; never use test fixtures.

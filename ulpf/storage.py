@@ -11,6 +11,8 @@ from typing import Any
 from uuid import uuid4
 
 from .evidence import FileEvidence
+from .forensics import bind_functions, load_store_key
+from .rbac import request_actor
 
 
 def _now() -> str:
@@ -41,12 +43,15 @@ class SQLiteStore:
     def __init__(self, path: str | Path):
         self.path = str(path)
         Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        self._seal_key = None
+        load_store_key(self)
         self._init_db()
 
     @contextmanager
     def _connect(self):
         conn = sqlite3.connect(self.path)
         conn.row_factory = sqlite3.Row
+        bind_functions(conn,self._seal_key)
         conn.execute("PRAGMA foreign_keys = ON")
         try:
             with conn:
@@ -384,6 +389,8 @@ class SQLiteStore:
             if not row:
                 return None
             file_evidence = self._frame_evidence(conn, row["raw_event_id"], row["payload"])
+            ledger=getattr(self,"forensic_ledger",None)
+            forensic=ledger.verify_receipts(conn,row["raw_event_id"],event_id) if ledger else None
         normalized = json.loads(row["normalized_json"])
         from .interoperability import validate_ues, SchemaViolation
         try:
@@ -406,6 +413,7 @@ class SQLiteStore:
             "parsed": json.loads(row["parsed_json"]),
             "normalized": normalized,
             "validation": validation,
+            "forensic_receipts": forensic,
             "field_trace": normalized.get("provenance", {}).get("field_trace", {}),
             "extensions": normalized.get("extensions", {}),
         }
@@ -653,6 +661,7 @@ class SQLiteStore:
         details: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         created_at = _now()
+        actor = request_actor.get() or actor
         with self._connect() as conn:
             cur = conn.execute(
                 """INSERT INTO audit_log

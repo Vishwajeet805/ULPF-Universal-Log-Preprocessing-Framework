@@ -11,7 +11,7 @@ from ulpf.api import create_app  # noqa: E402
 def run_rehearsal(index:int)->dict[str,object]:
     with tempfile.TemporaryDirectory(prefix=f"ulpf-final-{index}-") as d:
         client=TestClient(create_app(str(Path(d)/'gate.db'), str(ROOT/'plugins')))
-        health=client.get('/health').json(); assert health['phase']==5 and health['offline_core'] is True and health['ai_required'] is False
+        health=client.get('/health').json(); assert health['phase']==6 and health['offline_core'] is True and health['ai_required'] is False
         ds=client.get('/api/v1/demo/datasets/mixed').json(); assert ds['synthetic'] is True and len(ds['events'])==10
         processed=client.post('/api/v1/ingest/batch', json={'payloads':ds['events']}).json(); assert len(processed)==10 and all(i['status']=='STORED' for i in processed)
         events=client.get('/api/v1/events', params={'limit':100}).json(); denials=client.get('/api/v1/events', params={'action':'DENY','limit':100}).json()

@@ -54,6 +54,9 @@ def main():
                     assert not url.endswith(":8000"), url
                     assert health["runtime_mode"] == "portable"
                     assert health["plugins"] == 9 + iteration
+                    assert health["forensic_ledger"] is True
+                    assert request(url,"/api/v3/forensics/verify")["status"]=="PASS"
+                    assert request(url,"/api/v3/retention/policy")["automatic_deletion"] is False
                     if iteration == 0:
                         body = dict(payload=SAMPLE, mappings={"timestamp":"@timestamp","srcip":"source.ip","dstip":"destination.ip","action":"event.action"}, vendor="Synthetic", product="Device", plugin_id="portable_test")
                         draft = request(url, "/api/v1/onboarding/drafts", body)

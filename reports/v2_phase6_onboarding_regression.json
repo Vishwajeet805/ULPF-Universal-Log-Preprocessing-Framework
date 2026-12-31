@@ -1,0 +1,36 @@
+{
+  "status": "PASS",
+  "training_and_controls": {
+    "training": {
+      "passed": 3,
+      "total": 3
+    },
+    "holdout": {
+      "passed": 2,
+      "total": 2
+    },
+    "negative": {
+      "passed": 2,
+      "total": 2
+    },
+    "builtin_control": {
+      "passed": 18,
+      "total": 18
+    }
+  },
+  "plugins_before_review": 9,
+  "plugins_after_approval": 10,
+  "live_receipts": [
+    "STORED",
+    "STORED",
+    "QUARANTINED",
+    "QUARANTINED"
+  ],
+  "validated_exports": {
+    "ecs": 2,
+    "ocsf": 2
+  },
+  "raw_integrity_matches": 2,
+  "fingerprint_mismatch": "rejected",
+  "browser_render": "not tested by HTTP smoke"
+}
