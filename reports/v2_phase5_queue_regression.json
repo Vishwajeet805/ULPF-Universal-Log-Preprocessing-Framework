@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "checks": [
+    "202 acceptance, exact file receipt and 12 pending logs with workers stopped",
+    "Restart drained persisted queue: 11 stored, 1 quarantined",
+    "Durable idempotency and conflicting-body rejection across restart",
+    "Inspector integrity, exact file export, NDJSON and queue monitoring UI served"
+  ]
+}

@@ -136,23 +136,23 @@ class DurableQueue:
         if key is not None and not KEY_PATTERN.fullmatch(key):
             raise InvalidPayloadError("Idempotency-Key must be 1-128 ASCII letters, digits or ._:-")
 
-    def submit_batch(self, payloads: list[str], *, key: str | None = None):
+    def submit_batch(self, payloads: list[str], *, key: str | None = None, on_accept=None):
         if not payloads:
             raise InvalidPayloadError("no log events found")
         self.engine.security_limits.validate_batch(payloads)
         payload_digest = hashlib.sha256(b"batch\0" + json.dumps(
             payloads, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
-        return self._submit(payloads, "batch", payload_digest, key)
+        return self._submit(payloads, "batch", payload_digest, key, on_accept=on_accept)
 
-    def submit_file(self, content: bytes, *, split_lines: bool = True, key: str | None = None):
+    def submit_file(self, content: bytes, *, split_lines: bool = True, key: str | None = None, on_accept=None):
         self.engine.security_limits.validate_file_bytes(content)
         evidence = frame_utf8_file(content, split_lines=split_lines)
         payloads = [frame.payload for frame in evidence.frames]
         self.engine.security_limits.validate_batch(payloads)
         digest = hashlib.sha256(b"file\0" + bytes([split_lines]) + content).hexdigest()
-        return self._submit(payloads, "file", digest, key, evidence)
+        return self._submit(payloads, "file", digest, key, evidence, on_accept=on_accept)
 
-    def _submit(self, payloads, source, digest, key, evidence=None):
+    def _submit(self, payloads, source, digest, key, evidence=None, on_accept=None):
         self._validate_key(key)
         with self.store._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -176,6 +176,10 @@ class DurableQueue:
                         [(f"job_{uuid4().hex}", request_id, item["raw_event_id"], i,
                           self.config.max_attempts, self.clock(), created, created)
                          for i, item in enumerate(raw)])
+            if on_accept is not None:
+                # Trusted in-process collector hook only: source metadata and file
+                # checkpoint join the same transaction as raw receipts and queue jobs.
+                on_accept(conn, request_id, len(raw))
             return self._receipt(conn.execute("SELECT * FROM ingest_requests WHERE request_id=?", (request_id,)).fetchone())
 
     @staticmethod
