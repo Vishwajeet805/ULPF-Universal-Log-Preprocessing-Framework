@@ -7,6 +7,8 @@ on:
       - 'plugins/**'
       - 'packaging/windows/**'
       - 'scripts/build_windows.py'
+      - 'scripts/release_proof.py'
+      - 'requirements.txt'
       - 'scripts/test_windows_package.py'
       - '.github/workflows/windows-offline.yml'
   push:
@@ -32,3 +34,7 @@ jobs:
           path: |
             dist/ULPF-Offline-Windows-x64.zip
             dist/SHA256SUMS.txt
+            dist/ULPF-SBOM.cdx.json
+            dist/ULPF-RELEASE-MANIFEST.json
+            dist/ULPF-RELEASE-MANIFEST.sig
+            dist/ULPF-SIGNING-PUBLIC.pem

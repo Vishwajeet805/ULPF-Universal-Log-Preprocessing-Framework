@@ -1,0 +1,153 @@
+{
+  "holdout": {
+    "status": "PASS",
+    "positive_cases": 90,
+    "semantic_correct": 90,
+    "negative_cases": 10,
+    "negative_false_accepts": 0,
+    "per_adapter": {
+      "fortigate": {
+        "correct": 10,
+        "total": 10
+      },
+      "cisco_asa": {
+        "correct": 10,
+        "total": 10
+      },
+      "palo_alto": {
+        "correct": 10,
+        "total": 10
+      },
+      "cef": {
+        "correct": 10,
+        "total": 10
+      },
+      "syslog": {
+        "correct": 10,
+        "total": 10
+      },
+      "aws_vpc": {
+        "correct": 10,
+        "total": 10
+      },
+      "leef": {
+        "correct": 10,
+        "total": 10
+      },
+      "syslog3164": {
+        "correct": 10,
+        "total": 10
+      },
+      "suricata_eve": {
+        "correct": 10,
+        "total": 10
+      }
+    },
+    "raw_errors": 0,
+    "forensic": {
+      "status": "PASS",
+      "scanned": 200,
+      "total_seals": 200,
+      "mismatch_count": 0
+    },
+    "corpus_sha256": "0ef0c1ca194cba8a1391f43851a637d6aa812e325b72d8146d33f55425565386",
+    "method": "Synthetic fixed address variations of known formats; holdout-like metamorphic validation, NOT unseen external vendor formats or production accuracy."
+  },
+  "benchmark": {
+    "status": "PASS",
+    "events_per_run": 1000,
+    "runs_requested": 3,
+    "batch_size": 100,
+    "corpus_sha256": "ba7c74b419787cf23733fa3ec6732fea9e24f4ff728fc2b9bfd737e183c4319b",
+    "environment": {
+      "python": "3.12.16",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "sqlite": "3.55.0",
+      "logical_cpus": 9
+    },
+    "method": "Repeated synthetic holdout positives, fresh SQLite + HMAC ledger per run; parser-only excludes detection, mapping, validation and persistence. Sealed-core includes deterministic detection, parse, normalize, schema, SQLite and seal generation. Verification timed separately. No network, production capacity or machine-independent comparison.",
+    "summary": {
+      "parser_only_eps": {
+        "min": 36494.84,
+        "median": 37430.07,
+        "max": 39421.22
+      },
+      "sealed_core_eps": {
+        "min": 1595.47,
+        "median": 1639.85,
+        "max": 1652.14
+      },
+      "batch_p95_ms": {
+        "min": 65.968,
+        "median": 69.253,
+        "max": 71.435
+      },
+      "batch_p99_ms": {
+        "min": 66.637,
+        "median": 70.212,
+        "max": 73.297
+      },
+      "db_bytes": {
+        "min": 5722112,
+        "median": 5730304,
+        "max": 5730304
+      }
+    },
+    "runs": [
+      {
+        "run": 1,
+        "parser_only_eps": 37430.07,
+        "sealed_core_eps": 1595.47,
+        "sealed_core_seconds": 0.6268,
+        "parser_cpu_seconds": 0.0267,
+        "sealed_core_cpu_seconds": 0.6267,
+        "batch_p50_ms": 60.264,
+        "batch_p95_ms": 71.435,
+        "batch_p99_ms": 73.297,
+        "db_bytes": 5730304,
+        "stored": 1000,
+        "quarantined": 0,
+        "pending": 0,
+        "seals": 2000,
+        "seal_mismatches": 0,
+        "verification_seconds": 0.0904
+      },
+      {
+        "run": 2,
+        "parser_only_eps": 36494.84,
+        "sealed_core_eps": 1652.14,
+        "sealed_core_seconds": 0.6053,
+        "parser_cpu_seconds": 0.0274,
+        "sealed_core_cpu_seconds": 0.6052,
+        "batch_p50_ms": 60.159,
+        "batch_p95_ms": 65.968,
+        "batch_p99_ms": 66.637,
+        "db_bytes": 5722112,
+        "stored": 1000,
+        "quarantined": 0,
+        "pending": 0,
+        "seals": 2000,
+        "seal_mismatches": 0,
+        "verification_seconds": 0.0785
+      },
+      {
+        "run": 3,
+        "parser_only_eps": 39421.22,
+        "sealed_core_eps": 1639.85,
+        "sealed_core_seconds": 0.6098,
+        "parser_cpu_seconds": 0.0254,
+        "sealed_core_cpu_seconds": 0.6098,
+        "batch_p50_ms": 61.46,
+        "batch_p95_ms": 69.253,
+        "batch_p99_ms": 70.212,
+        "db_bytes": 5730304,
+        "stored": 1000,
+        "quarantined": 0,
+        "pending": 0,
+        "seals": 2000,
+        "seal_mismatches": 0,
+        "verification_seconds": 0.0791
+      }
+    ]
+  }
+}

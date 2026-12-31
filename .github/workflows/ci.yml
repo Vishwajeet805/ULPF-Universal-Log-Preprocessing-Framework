@@ -19,6 +19,8 @@ jobs:
           node-version: '22'
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q
+      - run: python scripts/final_validation_v2.py --events 1000 --runs 1
+      - run: python scripts/phase7_rehearsal.py
       - run: node --check ulpf/static/app.js
       - run: python scripts/queue_smoke.py
       - run: python scripts/interop_smoke.py

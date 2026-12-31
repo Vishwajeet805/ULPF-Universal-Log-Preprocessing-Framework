@@ -72,6 +72,9 @@ def raw_safety_check(dataset_dir):
                 result[name] = {"sha256": digest, "records": len(receipts), "status_counts": dict(counts),
                                 "quarantine_reasons": dict(reasons), "raw_integrity_matches": integrity_matches,
                                 "byte_exact_original_file": True}
+            ledger = app.state.forensics.verify()
+            assert ledger["status"] == "PASS"
+            result["forensic_verification"] = {k: ledger[k] for k in ("status", "scanned", "total_seals", "mismatch_count")}
             return result
 
 
