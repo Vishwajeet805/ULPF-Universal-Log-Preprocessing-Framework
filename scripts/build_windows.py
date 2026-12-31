@@ -5,6 +5,8 @@ The result itself requires no network connection.
 from __future__ import annotations
 
 import hashlib
+import json
+import os
 import shutil
 import subprocess
 import sys
@@ -26,6 +28,8 @@ def main():
     if STAGE.exists():
         shutil.rmtree(STAGE)
     RUNTIME.mkdir(parents=True)
+    for name in ("ULPF-RELEASE-MANIFEST.json", "ULPF-RELEASE-MANIFEST.sig", "ULPF-SIGNING-PUBLIC.pem"):
+        (OUT / name).unlink(missing_ok=True)
     runtime_zip = OUT / "cpython-embed.zip"
     url = f"https://www.python.org/ftp/python/{VERSION}/python-{VERSION}-embed-amd64.zip"
     with urllib.request.urlopen(url, timeout=90) as response, runtime_zip.open("wb") as output:
@@ -54,8 +58,22 @@ def main():
     # Preserve original wheel metadata and licenses, and Python's LICENSE.txt.
     notices = STAGE / "THIRD_PARTY_NOTICES.txt"
     notices.write_text("CPython license: runtime/LICENSE.txt\nDependency licenses and metadata are retained in runtime/Lib/site-packages/*.dist-info/.\n", encoding="utf-8")
+    # Actual installed wheel inventory, not the build machine's pip freeze.
+    from release_proof import build_sbom, sign_bundle, verify_bundle, fingerprint, SBOM, PUBLIC
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    build_sbom(packages, VERSION, OUT / SBOM)
+    shutil.copy2(OUT / SBOM, STAGE / SBOM)
     archive = Path(shutil.make_archive(str(OUT / "ULPF-Offline-Windows-x64"), "zip", OUT, STAGE.name))
     (OUT / "SHA256SUMS.txt").write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n", encoding="utf-8")
+    # Ephemeral CI candidate signature; private key never written or uploaded.
+    # A trusted release is signed separately with the maintainer's protected key.
+    commit = os.getenv("GITHUB_SHA") or subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    # pull_request GITHUB_SHA is the actual checked out merge commit; report exactly that.
+    key = Ed25519PrivateKey.generate()
+    sign_bundle(OUT, key, source_commit=commit, signing_mode="ci-ephemeral-candidate")
+    verification = verify_bundle(OUT, OUT / PUBLIC, fingerprint(key.public_key()))
+    print(json.dumps(verification, indent=2))
     print(archive)
 
 

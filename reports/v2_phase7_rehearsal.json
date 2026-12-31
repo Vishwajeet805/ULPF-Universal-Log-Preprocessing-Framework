@@ -1,0 +1,34 @@
+{
+  "status": "PASS",
+  "attempted_outbound_connections_or_dns": 0,
+  "scope": "Python socket and DNS calls blocked; in-process ASGI, not physical network disconnection or subprocess sandbox.",
+  "rehearsals": [
+    {
+      "rehearsal": 1,
+      "known_stored": 10,
+      "deny_events": 5,
+      "unknown_quarantined": 1,
+      "evidence_hold": "PASS",
+      "signed_checkpoint_after_restart": "PASS",
+      "exports": 10
+    },
+    {
+      "rehearsal": 2,
+      "known_stored": 10,
+      "deny_events": 5,
+      "unknown_quarantined": 1,
+      "evidence_hold": "PASS",
+      "signed_checkpoint_after_restart": "PASS",
+      "exports": 10
+    },
+    {
+      "rehearsal": 3,
+      "known_stored": 10,
+      "deny_events": 5,
+      "unknown_quarantined": 1,
+      "evidence_hold": "PASS",
+      "signed_checkpoint_after_restart": "PASS",
+      "exports": 10
+    }
+  ]
+}

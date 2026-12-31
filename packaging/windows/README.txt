@@ -45,3 +45,9 @@ account changes. Without a directory or operator password, this remains an
 unauthenticated local prototype. Use HTTPS for remote API access. Mutual TLS
 collector requires ULPF_TLS_CERT, ULPF_TLS_KEY and ULPF_TLS_CA set to real
 deployment certificates/keys; never use test fixtures.
+
+Phase 7 release proof:
+The candidate artifact includes a detached Ed25519 signed manifest, SBOM and public key.
+Verify the ZIP and SBOM before extraction using the separately trusted verifier and
+independently authenticated key fingerprint. CI's ephemeral signature is not a trusted
+publisher signature. See app/docs/development/V2_PHASE_7_FINAL_VALIDATION.md.

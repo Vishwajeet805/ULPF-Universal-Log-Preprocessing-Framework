@@ -24,11 +24,20 @@ def request(url, path, body=None):
 
 
 def main():
+    from release_proof import verify_bundle, fingerprint, PUBLIC, SBOM
+    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+    dist = ROOT / "dist"
+    public = load_pem_public_key((dist / PUBLIC).read_bytes())
+    proof = verify_bundle(dist, dist / PUBLIC, fingerprint(public))
+    assert proof["status"] == "PASS"
+    if os.getenv("GITHUB_SHA"):
+        assert proof["source_commit"] == os.environ["GITHUB_SHA"]
     with tempfile.TemporaryDirectory(prefix="ULPF test ü ") as folder:
         root = Path(folder)
         with zipfile.ZipFile(ROOT / "dist" / "ULPF-Offline-Windows-x64.zip") as archive:
             archive.extractall(root)
         package = root / "ULPF-Offline-Windows-x64"
+        assert (package / SBOM).read_bytes() == (dist / SBOM).read_bytes()
         data = root / "persistent data"
         env = dict(os.environ, ULPF_DATA_DIR=str(data))
         command = [str(package / "runtime" / "python.exe"), str(package / "launcher.py")]
