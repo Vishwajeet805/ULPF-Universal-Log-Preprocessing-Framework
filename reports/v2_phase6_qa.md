@@ -30,3 +30,7 @@
 The HMAC model detects database-only manipulation; key compromise and unanchored prefix rollback are outside its guarantees. External checkpoints must be independently preserved, and migrated data proves only the migration baseline. Full scans/checkpoints are capped at 50,000 seals; no distributed identity, KMS, WORM storage, compliance certification, production TLS PKI or remote SIEM indexing was tested. Retention never purges, and file-linked evidence is excluded from standalone archive selection. Local authentication remains opt-in for compatibility. CI on Linux and Windows and independent new-PC acceptance must pass before promotion. No stable minor-project branch was modified.
 
 See [implementation guide](../docs/development/V2_PHASE_6_SECURITY_FORENSICS.md).
+
+### Initial Windows CI follow-up
+
+Initial Windows run: 220 passed, one mTLS loopback acceptance test failed after the client closed immediately on send. Follow-up disables session tickets and reuses neither the failed client context nor immediate unacknowledged close; the test observes rejection and durable acceptance independently. Windows rerun must pass. Linux browser and push/PR validation had passed on the initial commit.

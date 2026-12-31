@@ -158,15 +158,26 @@ def test_real_mutual_tls(app,monkeypatch):
                 with context.wrap_socket(s,server_hostname="127.0.0.1") as tls:
                     tls.sendall(frame);tls.recv(1)
         except OSError:pass
+        def wait_for(predicate):
+            until=time.monotonic()+15
+            while time.monotonic()<until:
+                info=c.get("/api/v2/collectors").json()["collectors"][0]
+                if predicate(info): return info
+                time.sleep(.05)
+            pytest.fail("TLS collector did not reach expected state: "+json.dumps(info))
+        # Explicitly confirm the unauthorized handshake was rejected before testing
+        # the authorized peer. Do not reuse the failed client's SSLContext.
+        wait_for(lambda x:x["tls_handshake_failures"]>=1 and x["accepted"]==0)
+        context=ssl.create_default_context(cafile=str(TLS/"ca.pem"))
         context.load_cert_chain(str(TLS/"client.pem"),str(TLS/"client.key"))
-        with socket.create_connection(("127.0.0.1",port),timeout=4) as s:
-            with context.wrap_socket(s,server_hostname="127.0.0.1") as tls:tls.sendall(frame)
-        until=time.monotonic()+10
-        while time.monotonic()<until:
-            info=c.get("/api/v2/collectors").json()["collectors"][0]
-            if info["accepted"]==1 and info["tls_handshake_failures"]>=1:break
-            time.sleep(.05)
-        assert info["accepted"]==1 and info["tls_handshake_failures"]>=1,info
+        with socket.create_connection(("127.0.0.1",port),timeout=6) as s:
+            with context.wrap_socket(s,server_hostname="127.0.0.1") as tls:
+                tls.sendall(frame)
+                # TCP send completion is not a durable receipt. Keep the connection
+                # alive until observed acceptance; this also prevents a Windows RST
+                # from discarding pending TLS records during immediate close.
+                info=wait_for(lambda x:x["accepted"]==1)
+                assert info["tls_handshake_failures"]>=1,json.dumps(info)
         receipts=c.get("/api/v2/collectors/secure/receipts").json()
         assert "cert_sha256:" in json.dumps(receipts)
         assert c.get("/api/v3/forensics/verify").json()["status"]=="PASS"

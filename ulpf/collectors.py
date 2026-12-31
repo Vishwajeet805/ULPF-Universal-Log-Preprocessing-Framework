@@ -202,6 +202,10 @@ class CollectorManager:
                 tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                 tls.minimum_version=ssl.TLSVersion.TLSv1_2
                 tls.verify_mode=ssl.CERT_REQUIRED
+                # No session tickets: each connection presents its client certificate,
+                # and the server avoids post-handshake ticket writes to closing senders.
+                tls.options |= ssl.OP_NO_TICKET
+                tls.num_tickets=0
                 tls.load_cert_chain(cert,key)
                 tls.load_verify_locations(cafile=ca)
             except (OSError,ssl.SSLError,ValueError) as exc:
@@ -308,7 +312,7 @@ class CollectorManager:
         try:
             if c.tls_context:
                 try:
-                    conn.settimeout(3)
+                    conn.settimeout(5)
                     with c.lock:
                         raw=conn
                         conn=c.tls_context.wrap_socket(raw,server_side=True,do_handshake_on_connect=False)
