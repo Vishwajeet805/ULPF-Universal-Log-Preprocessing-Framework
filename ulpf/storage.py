@@ -375,6 +375,12 @@ class SQLiteStore:
                 return None
             file_evidence = self._frame_evidence(conn, row["raw_event_id"], row["payload"])
         normalized = json.loads(row["normalized_json"])
+        from .interoperability import validate_ues, SchemaViolation
+        try:
+            validate_ues(normalized)
+            validation = {"status": "PASS", "schema": "universal_event_v0.1"}
+        except SchemaViolation as exc:
+            validation = {"status": "FAIL", "schema": "universal_event_v0.1", "reason": str(exc)}
         return {
             "event_id": row["event_id"],
             "raw_event_id": row["raw_event_id"],
@@ -389,7 +395,7 @@ class SQLiteStore:
                     **({"file_evidence": file_evidence} if file_evidence is not None else {})},
             "parsed": json.loads(row["parsed_json"]),
             "normalized": normalized,
-            "validation": {"status": "PASS", "schema": "universal_event_v0.1"},
+            "validation": validation,
             "field_trace": normalized.get("provenance", {}).get("field_trace", {}),
             "extensions": normalized.get("extensions", {}),
         }

@@ -1,0 +1,11 @@
+id: syslog3164
+version: 1.0.0
+vendor: Generic
+product: RFC3164 Syslog
+format: rfc3164
+enabled: true
+parser:
+  file: parser.py
+  function: parse
+detection: detection.yaml
+mappings: mappings.yaml

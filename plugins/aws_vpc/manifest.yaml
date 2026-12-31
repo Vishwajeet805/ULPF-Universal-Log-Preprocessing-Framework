@@ -1,0 +1,11 @@
+id: aws_vpc
+version: 1.0.0
+vendor: AWS
+product: VPC Flow Logs
+format: vpc-flow-v2
+enabled: true
+parser:
+  file: parser.py
+  function: parse
+detection: detection.yaml
+mappings: mappings.yaml

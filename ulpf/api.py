@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from .errors import ContractError, SecurityError, InvalidPayloadError
 from .onboarding import analyze_payload, preview_mapping, validate_configured_sample
 from .pipeline import CoreEngine
+from .interoperability import PROFILES, SchemaViolation, project
 from .registry import PluginRegistry, evaluate_detection_rules
 from .storage import SQLiteStore
 from .security import SecurityLimits, RequestGuard
@@ -449,6 +450,7 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     def demo_datasets() -> list[dict[str, str]]:
         return [
             {"id": "mixed", "label": "5-vendor sample batch (ALLOW + DENY)", "file": "judge_demo.log"},
+            {"id": "phase3", "label": "Nine-source network decision sample (18 events)", "file": "v2_phase3_network_decisions.log"},
             {"id": "unknown", "label": "Unknown source sample", "file": "unknown/unknown_1.log"},
         ]
 
@@ -456,6 +458,7 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     def demo_dataset(dataset_id: str) -> dict[str, object]:
         mapping = {
             "mixed": datasets_dir / "judge_demo.log",
+            "phase3": datasets_dir / "v2_phase3_network_decisions.log",
             "unknown": datasets_dir / "unknown" / "unknown_1.log",
         }
         path = mapping.get(dataset_id)
@@ -540,6 +543,44 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
             media_type="application/x-ndjson",
             headers={"Content-Disposition": "attachment; filename=ulpf-events.ndjson"},
         )
+
+    @app.get("/api/v2/interoperability")
+    def interoperability_profiles() -> dict:
+        return {"profiles": PROFILES, "scope": "network connection decisions with both endpoint IPs",
+                "canonical_schema": "UES v0.1", "validation": "local subset; not full standards certification"}
+
+    def project_event(event: dict, target: str) -> dict:
+        if target not in PROFILES:
+            raise HTTPException(status_code=404, detail="unsupported interoperability target")
+        try:
+            projection = project(event, target)
+            ref = event["raw"]
+            receipt = store.get_raw(ref["event_id"])
+            if not receipt or receipt["payload"] != ref["payload"] or receipt["sha256"] != ref["sha256"]:
+                raise SchemaViolation("raw receipt does not match canonical event")
+            return projection
+        except SchemaViolation as exc:
+            raise HTTPException(status_code=422, detail={"event_id": event.get("event_id"), "reason": str(exc)}) from exc
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise HTTPException(status_code=422, detail={"event_id": event.get("event_id"), "reason": "event cannot be projected"}) from exc
+
+    @app.get("/api/v2/events/{event_id}/project/{target}")
+    def preview_projection(event_id: str, target: str) -> dict:
+        event = store.get_event(event_id)
+        if not event:
+            raise HTTPException(status_code=404, detail="event not found")
+        return project_event(event, target)
+
+    @app.get("/api/v2/export/{target}/ndjson")
+    def export_projection(target: str, limit: int = Query(1000, ge=1, le=1000)) -> Response:
+        if target not in PROFILES:
+            raise HTTPException(status_code=404, detail="unsupported interoperability target")
+        # Materialize and validate every selected event before serving any bytes.
+        # A single unprojectable record fails the export, never silently drops it.
+        rows = [project_event(event, target) for event in store.export_events(limit)]
+        body = "".join(json.dumps(row, sort_keys=True, allow_nan=False) + "\n" for row in rows)
+        return Response(content=body, media_type="application/x-ndjson",
+                        headers={"Content-Disposition": f"attachment; filename=ulpf-{target}.ndjson"})
 
     @app.get("/api/v1/audit")
     def audit(limit: int = Query(100, ge=1, le=1000)) -> list[dict[str, object]]:

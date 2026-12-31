@@ -1,0 +1,36 @@
+mapping_version: 1.0.0
+extension_namespace: syslog3164
+defaults:
+  event.category: network
+  event.type: connection
+  observer.vendor: Generic
+  observer.product: RFC3164 Syslog
+fields:
+  timestamp:
+    target: '@timestamp'
+    required: true
+  action:
+    target: event.action
+    required: true
+    transform: normalize_action
+  src:
+    target: source.ip
+    required: true
+  dst:
+    target: destination.ip
+    required: true
+  spt:
+    target: source.port
+    cast: integer
+  dpt:
+    target: destination.port
+    cast: integer
+  proto:
+    target: network.transport
+    required: true
+    transform: normalize_transport
+  hostname:
+    target: observer.name
+  severity:
+    target: event.severity
+    transform: normalize_syslog_severity

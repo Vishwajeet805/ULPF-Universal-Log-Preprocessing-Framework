@@ -17,10 +17,13 @@ def _get_path(data: dict, dotted: str):
     return cursor
 
 
-def test_registry_loads_all_five_adapters():
+ALL_PLUGIN_IDS = PLUGIN_IDS | {"aws_vpc", "leef", "syslog3164", "suricata_eve"}
+
+
+def test_registry_loads_all_nine_adapters():
     registry = PluginRegistry(ROOT / "plugins")
-    assert set(registry.plugins) == PLUGIN_IDS
-    for plugin_id in PLUGIN_IDS:
+    assert set(registry.plugins) == ALL_PLUGIN_IDS
+    for plugin_id in ALL_PLUGIN_IDS:
         assert registry.validate_plugin_dir(ROOT / "plugins" / plugin_id) == []
 
 
@@ -90,7 +93,7 @@ def test_unknown_source_has_per_plugin_failure_report_and_is_retained(engine):
         assert result.reason == "UNKNOWN_SOURCE"
         assert result.plugin_id is None
         assert result.detection_report is not None
-        assert {attempt.plugin_id for attempt in result.detection_report} == PLUGIN_IDS
+        assert {attempt.plugin_id for attempt in result.detection_report} == ALL_PLUGIN_IDS
         assert all(not attempt.matched for attempt in result.detection_report)
         assert all(attempt.failures for attempt in result.detection_report)
         raw = engine.store.get_raw(result.raw_event_id)

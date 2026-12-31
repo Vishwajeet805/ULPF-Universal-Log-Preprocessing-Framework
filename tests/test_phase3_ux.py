@@ -30,7 +30,7 @@ def test_phase3_ui_and_overview_are_real(tmp_path: Path):
     assert overview["total_events"] == 10
     assert overview["parsed_events"] == 10
     assert overview["unknown_failed"] == 0
-    assert overview["active_plugins"] == 5
+    assert overview["active_plugins"] == 9
     assert overview["latest_throughput"]["batch_size"] == 10
     assert overview["latest_throughput"]["events_per_sec"] > 0
     assert "not a benchmark" in overview["throughput_label"]
@@ -71,7 +71,7 @@ def test_registry_runtime_toggle_is_functional(tmp_path: Path):
 
     changed = client.patch("/api/v1/plugins/fortigate/state", json={"enabled": False}).json()
     assert changed["enabled"] is False
-    assert client.get("/health").json()["plugins"] == 4
+    assert client.get("/health").json()["plugins"] == 8
 
     payload = (ROOT / "datasets" / "fortigate" / "allow.log").read_text().strip()
     result = client.post("/api/v1/ingest/paste", json={"payload": payload}).json()
@@ -80,7 +80,7 @@ def test_registry_runtime_toggle_is_functional(tmp_path: Path):
 
     changed = client.patch("/api/v1/plugins/fortigate/state", json={"enabled": True}).json()
     assert changed["enabled"] is True
-    assert client.get("/health").json()["plugins"] == 5
+    assert client.get("/health").json()["plugins"] == 9
 
 
 def test_unknown_onboarding_analysis_preview_and_draft(tmp_path: Path):

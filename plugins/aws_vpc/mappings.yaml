@@ -1,0 +1,31 @@
+mapping_version: 1.0.0
+extension_namespace: aws_vpc
+defaults:
+  event.category: network
+  event.type: connection
+  observer.vendor: AWS
+  observer.product: VPC Flow Logs
+fields:
+  timestamp_from_end:
+    target: '@timestamp'
+    required: true
+  action:
+    target: event.action
+    required: true
+    transform: normalize_action
+  srcaddr:
+    target: source.ip
+    required: true
+  dstaddr:
+    target: destination.ip
+    required: true
+  srcport:
+    target: source.port
+    cast: integer
+  dstport:
+    target: destination.port
+    cast: integer
+  protocol:
+    target: network.transport
+    required: true
+    transform: normalize_transport

@@ -1,0 +1,5 @@
+confidence: 0.95
+rules:
+  all_regex:
+  - ^\s*\{
+  - '"event_type"\s*:\s*"alert"'

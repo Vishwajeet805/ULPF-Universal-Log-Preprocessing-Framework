@@ -58,7 +58,7 @@ def main():
 
             proc=start(0)
             try:
-                assert check(client.get("/health")).json()["plugins"]==5
+                assert check(client.get("/health")).json()["plugins"]==9
                 assert check(client.get("/api/v2/queue/stats")).json()["live_workers"]==0
                 demo=check(client.get("/api/v1/demo/datasets/mixed")).json()["events"]
                 batch_body={"payloads":demo}

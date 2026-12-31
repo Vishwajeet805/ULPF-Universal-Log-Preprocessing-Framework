@@ -1,0 +1,37 @@
+mapping_version: 1.0.0
+extension_namespace: leef
+defaults:
+  event.category: network
+  event.type: connection
+  observer.vendor: IBM
+  observer.product: LEEF
+fields:
+  timestamp_from_devTime:
+    target: '@timestamp'
+    required: true
+  explicit_action:
+    target: event.action
+    required: true
+    transform: normalize_action
+  src:
+    target: source.ip
+    required: true
+  dst:
+    target: destination.ip
+    required: true
+  srcPort:
+    target: source.port
+    cast: integer
+  dstPort:
+    target: destination.port
+    cast: integer
+  proto:
+    target: network.transport
+    required: true
+    transform: normalize_transport
+  device_vendor:
+    target: observer.vendor
+    required: true
+  device_product:
+    target: observer.product
+    required: true

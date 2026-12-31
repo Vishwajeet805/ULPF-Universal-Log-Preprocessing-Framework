@@ -1,0 +1,1 @@
+LEEF:1.0|Example|Firewall|1.2|100|devTime=1787702400000	src=192.0.2.10	dst=198.51.100.20	srcPort=54321	dstPort=443	proto=6	action=allow

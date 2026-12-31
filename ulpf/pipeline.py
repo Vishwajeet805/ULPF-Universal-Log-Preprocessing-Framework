@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from .errors import ULPFError
 from .evidence import FileEvidence, frame_utf8_file
 from .mapper import map_event
+from .interoperability import validate_ingested_ues
 from .models import DetectionAttempt, ProcessResult, UniversalEvent
 from .registry import PluginRegistry
 from .storage import SQLiteStore, StoredEvent, QuarantinedEvent, TerminalEvent
@@ -45,6 +46,8 @@ class CoreEngine:
                 detection, detection_report = self.registry.detect_with_report(payload)
                 plugin = self.registry.resolve(detection.plugin_id) if detection else None
             if detection is None:
+                if any("ambiguous top-confidence match" in a.failures for a in detection_report):
+                    return quarantined("AMBIGUOUS_SOURCE", "multiple equally ranked plugins matched")
                 return quarantined("UNKNOWN_SOURCE", "no deterministic plugin matched")
 
             # Only parser execution is guarded against unexpected plugin errors.
@@ -74,8 +77,8 @@ class CoreEngine:
                 "detection_evidence": detection.evidence,
                 "field_trace": field_trace,
             }
-            normalized_model = UniversalEvent.model_validate(mapped)
-            normalized = normalized_model.model_dump(mode="json", by_alias=True, exclude_none=True)
+            normalized_model = UniversalEvent.model_validate(mapped, strict=True)
+            normalized = validate_ingested_ues(normalized_model)
 
             # Serialize before finalization; malformed non-serializable fields
             # are quarantined individually, never poison an entire write batch.
@@ -84,8 +87,8 @@ class CoreEngine:
                 event_id=event_id,
                 plugin_id=plugin.id,
                 detection_json=json.dumps(detection.model_dump(mode="json"), sort_keys=True),
-                parsed_json=json.dumps(parsed, sort_keys=True),
-                normalized_json=json.dumps(normalized, sort_keys=True),
+                parsed_json=json.dumps(parsed, sort_keys=True, allow_nan=False),
+                normalized_json=json.dumps(normalized, sort_keys=True, allow_nan=False),
             )
             return ProcessResult(status="STORED", raw_event_id=raw_id,
                                  event_id=event_id, plugin_id=plugin.id), terminal

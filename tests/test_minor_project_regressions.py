@@ -58,13 +58,13 @@ def test_invalid_detection_rules_return_400(audit_client):
 def test_incomplete_draft_cannot_register(audit_client):
     response = register(audit_client, draft_body(mappings={'action':'event.action'}))
     assert response.status_code == 400
-    assert len(audit_client.get('/api/v1/plugins').json()) == 5
+    assert len(audit_client.get('/api/v1/plugins').json()) == 9
 
 
 def test_unmatched_fixture_cannot_register(audit_client):
     response = register(audit_client, detection_rules={'rules':{'all_contains':['not-present']}})
     assert response.status_code == 400
-    assert len(audit_client.get('/api/v1/plugins').json()) == 5
+    assert len(audit_client.get('/api/v1/plugins').json()) == 9
 
 
 def test_valid_registration_requires_timestamp_and_action(audit_client):

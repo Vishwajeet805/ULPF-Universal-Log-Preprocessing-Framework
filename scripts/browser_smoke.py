@@ -25,13 +25,19 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             page.on('requestfailed',lambda req:failed.append(req.url))
             page.on('response',lambda res:failed.append(f'{res.status} {res.url}') if res.status >= 400 else None)
             page.goto(url)
-            expect(page.locator('#m-plugins')).to_have_text('5')
+            expect(page.locator('#m-plugins')).to_have_text('9')
             page.locator('#judge-demo').click()
             expect(page.locator('#ingest-text')).not_to_have_value('')
             page.locator('#process-batch').click()
             expect(page.locator('#batch-summary')).to_have_text('10 stored · 0 quarantined')
             page.locator('[data-screen="explorer"]').click()
             expect(page.locator('#event-count')).to_have_text('10 events')
+            for target in ("ecs", "ocsf"):
+                with page.expect_download() as projected:
+                    page.locator(f'a[href="/api/v2/export/{target}/ndjson"]').click()
+                rows = [json.loads(line) for line in Path(projected.value.path()).read_text().splitlines()]
+                assert len(rows) == 10
+                assert all(("ecs" if target == "ecs" else "class_uid") in row for row in rows)
             page.locator('#f-action').select_option('DENY')
             page.locator('#apply-filters').click()
             expect(page.locator('#event-count')).to_have_text('5 events')
@@ -106,6 +112,11 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             page.locator('#queue-jobs .queue-inspect').first.click()
             expect(page.locator('#screen-inspector')).to_have_class('screen active')
             expect(page.locator('#raw-hash')).to_contain_text('MATCH')
+            page.locator('[data-screen="ingestion"]').click()
+            page.locator('[data-dataset="phase3"]').click()
+            expect(page.locator('#ingest-text')).to_contain_text("LEEF:1.0")
+            page.locator('#process-batch').click()
+            expect(page.locator('#batch-summary')).to_have_text('18 stored · 0 quarantined')
             snapshots=[]
             for width,height in [(1440,900),(390,844)]:
                 page.set_viewport_size({'width':width,'height':height})

@@ -53,7 +53,7 @@ def main():
                         raise RuntimeError("Packaged launcher startup timed out.")
                     assert not url.endswith(":8000"), url
                     assert health["runtime_mode"] == "portable"
-                    assert health["plugins"] == 5 + iteration
+                    assert health["plugins"] == 9 + iteration
                     if iteration == 0:
                         body = dict(payload=SAMPLE, mappings={"timestamp":"@timestamp","srcip":"source.ip","dstip":"destination.ip","action":"event.action"}, vendor="Synthetic", product="Device", plugin_id="portable_test")
                         draft = request(url, "/api/v1/onboarding/drafts", body)

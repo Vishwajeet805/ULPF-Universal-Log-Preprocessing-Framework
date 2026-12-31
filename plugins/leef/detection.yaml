@@ -1,0 +1,4 @@
+confidence: 0.95
+rules:
+  all_regex:
+  - ^(?:\S+\s+)?LEEF:[12]\.0\|

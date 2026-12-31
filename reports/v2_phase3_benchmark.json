@@ -1,0 +1,125 @@
+{
+  "purpose": "sequential same-host synthetic core ingestion regression; no production capacity claim",
+  "phase2_commit": "f3d60f4f3537cfbca1372251bcde6f540811852b",
+  "phase2": {
+    "events_per_run": 500,
+    "batch_size": 100,
+    "run_count": 3,
+    "corpus": "datasets/judge_demo.log",
+    "corpus_sha256": "162c5027e3e763e35ab4c2b3983aa395d3a0cbaeebbe9e3ec50725ebfb1c9c17",
+    "corpus_event_count": 10,
+    "method": "fresh SQLite DB per run; repeated ordered synthetic corpus; timed core ingestion only",
+    "environment": {
+      "python": "3.12.16",
+      "sqlite": "3.55.0",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "logical_cpus": 9,
+      "sqlite_journal_mode": "delete",
+      "sqlite_synchronous": 2,
+      "dependencies": {
+        "fastapi": "0.128.2",
+        "pydantic": "2.13.4",
+        "PyYAML": "6.0.3"
+      }
+    },
+    "median_events_per_second": 1863.49,
+    "runs": [
+      {
+        "run": 1,
+        "duration_seconds": 0.268313,
+        "events_per_second": 1863.49,
+        "batch_latency_p50_ms": 53.89,
+        "batch_latency_p95_ms": 57.187,
+        "raw": 500,
+        "stored": 500,
+        "quarantined": 0,
+        "pending": 0
+      },
+      {
+        "run": 2,
+        "duration_seconds": 0.358394,
+        "events_per_second": 1395.11,
+        "batch_latency_p50_ms": 56.532,
+        "batch_latency_p95_ms": 107.656,
+        "raw": 500,
+        "stored": 500,
+        "quarantined": 0,
+        "pending": 0
+      },
+      {
+        "run": 3,
+        "duration_seconds": 0.249226,
+        "events_per_second": 2006.21,
+        "batch_latency_p50_ms": 50.945,
+        "batch_latency_p95_ms": 53.295,
+        "raw": 500,
+        "stored": 500,
+        "quarantined": 0,
+        "pending": 0
+      }
+    ]
+  },
+  "phase3": {
+    "events_per_run": 500,
+    "batch_size": 100,
+    "run_count": 3,
+    "corpus": "datasets/judge_demo.log",
+    "corpus_sha256": "162c5027e3e763e35ab4c2b3983aa395d3a0cbaeebbe9e3ec50725ebfb1c9c17",
+    "corpus_event_count": 10,
+    "method": "fresh SQLite DB per run; repeated ordered synthetic corpus; timed core ingestion only",
+    "environment": {
+      "python": "3.12.16",
+      "sqlite": "3.55.0",
+      "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+      "logical_cpus": 9,
+      "sqlite_journal_mode": "delete",
+      "sqlite_synchronous": 2,
+      "dependencies": {
+        "fastapi": "0.128.2",
+        "pydantic": "2.13.4",
+        "PyYAML": "6.0.3"
+      }
+    },
+    "median_events_per_second": 1529.23,
+    "runs": [
+      {
+        "run": 1,
+        "duration_seconds": 0.326961,
+        "events_per_second": 1529.23,
+        "batch_latency_p50_ms": 66.779,
+        "batch_latency_p95_ms": 69.769,
+        "raw": 500,
+        "stored": 500,
+        "quarantined": 0,
+        "pending": 0
+      },
+      {
+        "run": 2,
+        "duration_seconds": 0.286189,
+        "events_per_second": 1747.1,
+        "batch_latency_p50_ms": 53.391,
+        "batch_latency_p95_ms": 63.474,
+        "raw": 500,
+        "stored": 500,
+        "quarantined": 0,
+        "pending": 0
+      },
+      {
+        "run": 3,
+        "duration_seconds": 0.333037,
+        "events_per_second": 1501.34,
+        "batch_latency_p50_ms": 67.888,
+        "batch_latency_p95_ms": 75.175,
+        "raw": 500,
+        "stored": 500,
+        "quarantined": 0,
+        "pending": 0
+      }
+    ]
+  },
+  "phase3_relative_percent_change": -17.94,
+  "phase3_additional_dependency": {
+    "jsonschema": "4.26.0"
+  },
+  "limitations": "Only ten repeated legacy synthetic events. Small run count and shared compute variance; does not measure API/export throughput or production capacity."
+}

@@ -23,12 +23,12 @@ def run_rehearsal(index:int)->dict[str,object]:
         assert insp['raw']['payload']==raw['payload']==fg['raw']['payload']; assert insp['validation']['status']=='PASS'; assert len(insp['field_trace'])>=5
         ndjson=client.get('/api/v1/export/ndjson').text.strip().splitlines(); assert len(ndjson)==10 and all(json.loads(line).get('event_id') for line in ndjson)
         unknown_payload=(ROOT/'datasets/unknown/unknown_1.log').read_text(encoding='utf-8').strip()
-        unknown=client.post('/api/v1/ingest/paste', json={'payload':unknown_payload}).json(); assert unknown['status']=='QUARANTINED' and unknown['reason']=='UNKNOWN_SOURCE' and len(unknown.get('detection_report') or [])==5
+        unknown=client.post('/api/v1/ingest/paste', json={'payload':unknown_payload}).json(); assert unknown['status']=='QUARANTINED' and unknown['reason']=='UNKNOWN_SOURCE' and len(unknown.get('detection_report') or [])==9
         analysis=client.post('/api/v1/onboarding/analyze', json={'payload':unknown_payload}).json(); assert analysis['field_count']>=3
         body={'payload':unknown_payload,'mappings':{'_detected_timestamp':'@timestamp','src':'source.ip','dst':'destination.ip','decision':'event.action'},'vendor':'MysteryVendor','product':'Edge Appliance','plugin_id':'mystery_appliance'}
         preview=client.post('/api/v1/onboarding/preview', json=body).json(); draft=client.post('/api/v1/onboarding/drafts', json=body).json()
         assert preview['validation']['ready_for_plugin_review'] in (True, False); assert draft['auto_activated'] is False and draft['status']=='DRAFT_REVIEW_REQUIRED'
-        overview=client.get('/api/v1/overview').json(); assert overview['active_plugins']==5 and overview['published_benchmark'] is not None
+        overview=client.get('/api/v1/overview').json(); assert overview['active_plugins']==9 and overview['published_benchmark'] is not None
         return {'rehearsal':index,'health_phase':health['phase'],'synthetic_events':len(ds['events']),'stored':len(events),'deny_filter_count':len(denials),'deny_vendor_count':len({e['observer']['vendor'] for e in denials}),'raw_recovery':'PASS','inspector_validation':insp['validation']['status'],'field_trace_entries':len(insp['field_trace']),'unknown_status':unknown['status'],'unknown_reason':unknown['reason'],'detection_attempts':len(unknown.get('detection_report') or []),'draft_status':draft['status'],'draft_auto_activated':draft['auto_activated'],'ndjson_lines':len(ndjson),'benchmark_visible':overview['published_benchmark'] is not None}
 
 def main()->None:
