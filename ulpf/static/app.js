@@ -18,11 +18,12 @@ async function api(url, options={}, returnResponse=false) {
 function switchScreen(name) {
   document.querySelectorAll('.screen').forEach(el => el.classList.toggle('active', el.id === `screen-${name}`));
   document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.screen === name));
-  $('screen-title').textContent = ({overview:'Overview', ingestion:'Ingestion', queue:'Ingestion Queue', collectors:'Live Collectors / SIEM', explorer:'Unified Event Explorer', inspector:'Hero Event Inspector', registry:'Parser Registry', onboarding:'Unknown Event / Onboarding'})[name];
+  $('screen-title').textContent = ({overview:'Overview', ingestion:'Ingestion', queue:'Ingestion Queue', collectors:'Live Collectors / SIEM', security:'Security / Forensics', explorer:'Unified Event Explorer', inspector:'Hero Event Inspector', registry:'Parser Registry', onboarding:'Unknown Event / Onboarding'})[name];
   if (name === 'overview') loadOverview();
   if (name === 'explorer') loadEvents();
   if (name === 'queue') refreshQueue();
   if (name === 'collectors') refreshCollectors();
+  if (name === 'security') refreshSecurity();
   if (name === 'registry') { loadRegistry(); loadDrafts(); }
   if (name === 'onboarding') { loadUnknownState(); refreshAdvancedCandidates(); }
 }
@@ -237,7 +238,7 @@ async function openInspector(eventId) {
     $('inspect-title').textContent = `${d.normalized.observer?.vendor || 'Unknown'} ${d.normalized.event?.action || ''} event`;
     $('inspect-subtitle').textContent = `${d.normalized.provenance?.parser_id} ${d.normalized.provenance?.parser_version} · mapping ${d.normalized.provenance?.mapping_version}`;
     $('inspect-event-id').textContent = `event_id: ${d.event_id}`; $('inspect-raw-id').textContent = `raw_event_id: ${d.raw_event_id}`;
-    $('raw-hash').textContent = `SHA-256 ${d.raw.sha256.slice(0,12)}… · ${d.raw.integrity_ok ? 'MATCH' : 'MISMATCH'}`; $('parsed-plugin').textContent = `parser ${d.plugin_id}`; $('validation-status').textContent = `validation ${d.validation.status}`;
+    $('raw-hash').textContent = `SHA-256 ${d.raw.sha256.slice(0,12)}… · ${d.raw.integrity_ok ? 'MATCH' : 'MISMATCH'}${d.forensic_receipts ? ' · seals '+d.forensic_receipts.status : ''}`; $('parsed-plugin').textContent = `parser ${d.plugin_id}`; $('validation-status').textContent = `validation ${d.validation.status}`;
     const evidence = d.raw.file_evidence;
     $('file-evidence-panel').classList.toggle('hidden', !evidence);
     if (evidence) {
@@ -624,3 +625,33 @@ $('siem-spool').onclick=async ()=>{
   }catch(e){toast(e.message,true);}
 };
 setInterval(refreshCollectors,2000);
+
+$('collector-kind').addEventListener('change',()=>{if($('collector-kind').value==='tls')$('collector-framing').value='octet';});
+function downloadSecurityJSON(data,name){
+  const url=URL.createObjectURL(new Blob([pretty(data)],{type:'application/json'}));
+  const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+async function refreshSecurity(){
+  try{
+    const session=await api('/api/v3/security/session');
+    $('security-role').textContent=session.actor+' · '+session.role;
+    $('security-mode').textContent=session.mode==='legacy-local'?'Local prototype: authentication not configured. Configure an offline RBAC directory for protected operation.':session.mode+' access mode';
+    const available=session.forensics_available&&['admin','auditor'].includes(session.role);
+    for(const id of ['forensic-verify','forensic-anchor','forensic-anchor-file','retention-review','retention-archive'])$(id).disabled=!available;
+    for(const id of ['retention-save','hold-create','hold-release'])$(id).disabled=!available||session.role!=='admin';
+    if(available){
+      const [status,policy]=await Promise.all([api('/api/v3/forensics/status'),api('/api/v3/retention/policy')]);
+      $('forensic-result').textContent=pretty(status);
+      $('retention-days').value=policy.days;
+    }else $('forensic-result').textContent='Not available for this role or runtime.';
+  }catch(e){toast(e.message,true);}
+}
+$('forensic-verify').onclick=async()=>{try{$('forensic-result').textContent=pretty(await api('/api/v3/forensics/verify'));}catch(e){toast(e.message,true);}};
+$('forensic-anchor').onclick=async()=>{try{downloadSecurityJSON(await api('/api/v3/forensics/checkpoint'),'ulpf-checkpoint.json');}catch(e){toast(e.message,true);}};
+$('forensic-anchor-file').onchange=async()=>{try{const f=$('forensic-anchor-file').files[0];if(!f)return;if(f.size>16384)throw new Error('Checkpoint too large');$('forensic-result').textContent=pretty(await api('/api/v3/forensics/checkpoint/verify',{method:'POST',body:JSON.stringify(JSON.parse(await f.text()))}));}catch(e){toast(e.message,true);}finally{$('forensic-anchor-file').value='';}};
+$('retention-save').onclick=async()=>{try{$('retention-result').textContent=pretty(await api('/api/v3/retention/policy',{method:'POST',body:JSON.stringify({days:Number($('retention-days').value)})}));}catch(e){toast(e.message,true);}};
+async function updateHold(release){try{$('retention-result').textContent=pretty(await api('/api/v3/retention/hold',{method:'POST',body:JSON.stringify({kind:$('hold-kind').value,record_id:$('hold-id').value,reason:$('hold-reason').value,release})}));}catch(e){toast(e.message,true);}}
+$('hold-create').onclick=()=>updateHold(false);
+$('hold-release').onclick=()=>updateHold(true);
+$('retention-review').onclick=async()=>{try{$('retention-result').textContent=pretty(await api('/api/v3/retention/review'));}catch(e){toast(e.message,true);}};
+$('retention-archive').onclick=async()=>{try{downloadSecurityJSON(await api('/api/v3/retention/archive'),'ulpf-retention-archive.json');}catch(e){toast(e.message,true);}};

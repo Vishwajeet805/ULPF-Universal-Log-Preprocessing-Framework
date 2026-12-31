@@ -174,10 +174,19 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             expect(page.locator('#siem-result')).to_contain_text('Next cursor:')
             page.locator('#siem-spool').click()
             expect(page.locator('#siem-result')).to_contain_text('"sha256"')
+            page.locator('[data-screen="security"]').click()
+            expect(page.locator('#security-role')).to_contain_text('admin')
+            page.locator('#forensic-verify').click()
+            expect(page.locator('#forensic-result')).to_contain_text('"status": "PASS"',timeout=10000)
+            with page.expect_download() as checkpoint:
+                page.locator('#forensic-anchor').click()
+            assert json.loads(Path(checkpoint.value.path()).read_text())['checkpoint']['version']==1
+            page.locator('#retention-review').click()
+            expect(page.locator('#retention-result')).to_contain_text('"automatic_deletion": false')
             snapshots=[]
             for width,height in [(1440,900),(390,844)]:
                 page.set_viewport_size({'width':width,'height':height})
-                for screen in ['overview','ingestion','queue','collectors','explorer','inspector','registry','onboarding']:
+                for screen in ['overview','ingestion','queue','collectors','security','explorer','inspector','registry','onboarding']:
                     page.locator(f'[data-screen="{screen}"]').click()
                     page.wait_for_timeout(150)
                     data=page.evaluate('() => ({scroll: document.documentElement.scrollWidth, viewport: innerWidth})')

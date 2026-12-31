@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import ssl
 import stat
 import threading
 import time
@@ -102,6 +103,7 @@ class LiveCollector:
     clients: set = field(default_factory=set, repr=False)
     client_threads: set = field(default_factory=set, repr=False)
     offset: int | None = None
+    tls_context: ssl.SSLContext | None = field(default=None, repr=False)
 
     def add(self, **values):
         with self.lock:
@@ -114,7 +116,7 @@ class LiveCollector:
     def snapshot(self):
         with self.lock:
             c = {k: self.counters[k] for k in ("accepted", "rejected", "backpressure", "udp_dropped",
-                                                "bytes_received", "connections_rejected", "incomplete_frames")}
+                                                "bytes_received", "connections_rejected", "incomplete_frames", "tls_handshake_failures")}
             return dict(collector_id=self.collector_id, kind=self.kind, address=self.address, port=self.port,
                         framing=self.framing, relative_path=self.relative_path, state=self.state,
                         started_at=self.started_at, last_error=self.last_error, offset=self.offset,
@@ -180,7 +182,7 @@ class CollectorManager:
         return c.snapshot()
 
     def start_network(self, name, kind, host, port, framing):
-        if kind not in {"tcp", "udp"} or not 0 <= port <= 65535:
+        if kind not in {"tcp", "udp", "tls"} or not 0 <= port <= 65535:
             raise CollectorError("invalid listener")
         try:
             addr = ipaddress.IPv4Address(host)
@@ -191,22 +193,39 @@ class CollectorManager:
             raise CollectorError("non-loopback requires explicit server opt-in and a specific unicast bind address")
         if framing not in {"newline", "octet"}:
             raise CollectorError("invalid TCP framing")
+        tls = None
+        if kind=="tls":
+            if framing!="octet": raise CollectorError("TLS requires octet-counted framing")
+            cert,key,ca=(os.getenv(n) for n in ("ULPF_TLS_CERT","ULPF_TLS_KEY","ULPF_TLS_CA"))
+            if not all((cert,key,ca)): raise CollectorError("TLS requires configured server certificate, key and client CA")
+            try:
+                tls=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                tls.minimum_version=ssl.TLSVersion.TLSv1_2
+                tls.verify_mode=ssl.CERT_REQUIRED
+                # No session tickets: each connection presents its client certificate,
+                # and the server avoids post-handshake ticket writes to closing senders.
+                tls.options |= ssl.OP_NO_TICKET
+                tls.num_tickets=0
+                tls.load_cert_chain(cert,key)
+                tls.load_verify_locations(cafile=ca)
+            except (OSError,ssl.SSLError,ValueError) as exc:
+                raise CollectorError("invalid TLS configuration") from exc
         with self.lock:
             self._check_slot(name)
-            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM if kind == "tcp" else socket.SOCK_DGRAM)
+            listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM if kind in {"tcp","tls"} else socket.SOCK_DGRAM)
             try:
                 # No SO_REUSEADDR on Windows: avoid cross-process port hijacking.
                 if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                     listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                elif kind == "tcp":
+                elif kind in {"tcp","tls"}:
                     listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 listener.bind((str(addr), port))
                 listener.settimeout(.25)
-                if kind == "tcp":
+                if kind in {"tcp","tls"}:
                     listener.listen(MAX_CLIENTS)
                 c = LiveCollector(name, kind, str(addr), listener.getsockname()[1],
-                                  framing if kind == "tcp" else None, listener=listener)
-                return self._start(c, self._tcp if kind == "tcp" else self._udp)
+                                  framing if kind in {"tcp","tls"} else None, listener=listener,tls_context=tls)
+                return self._start(c, self._tcp if kind in {"tcp","tls"} else self._udp)
             except OSError as exc:
                 listener.close()
                 raise CollectorError("unable to bind collector socket") from exc
@@ -290,8 +309,19 @@ class CollectorManager:
     def _tcp_client(self, c, conn, peer):
         framer = TCPFramer(c.framing, min(self.limits.max_event_bytes, self.limits.max_batch_bytes))
         last = time.monotonic()
-        conn.settimeout(.25)
         try:
+            if c.tls_context:
+                try:
+                    conn.settimeout(5)
+                    with c.lock:
+                        raw=conn
+                        conn=c.tls_context.wrap_socket(raw,server_side=True,do_handshake_on_connect=False)
+                        c.clients.discard(raw);c.clients.add(conn)
+                    conn.do_handshake()
+                    peer += "|cert_sha256:"+hashlib.sha256(conn.getpeercert(binary_form=True)).hexdigest()
+                except (OSError,ssl.SSLError):
+                    c.add(tls_handshake_failures=1);c.fail("TLS_HANDSHAKE_FAILED");return
+            conn.settimeout(.25)
             while not c.stop_event.is_set():
                 try:
                     data = conn.recv(16384)

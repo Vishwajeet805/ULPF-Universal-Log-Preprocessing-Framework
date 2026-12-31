@@ -1,0 +1,32 @@
+{
+  "forensic_verification": {
+    "status": "PASS",
+    "scanned": 4120,
+    "total_seals": 4120,
+    "mismatch_count": 0,
+    "mismatches": [],
+    "key_id": "45a79a3a4e1f1f8e9eb89ac1",
+    "anchored": false
+  },
+  "status": "PASS",
+  "synthetic_loopback_tcp_events": 2000,
+  "tcp_clients": 2,
+  "queue_max_active": 128,
+  "elapsed_seconds": 5.25,
+  "end_to_end_events_per_second": 380.97,
+  "backpressure_waits": 69,
+  "tcp_rejected": 0,
+  "tcp_octet_events": 1,
+  "udp_events": 1,
+  "file_tail_events": 2,
+  "file_resume": "no duplicate",
+  "unique_cursor_events": 2004,
+  "verified_raw_hashes": 2004,
+  "local_spool_exports": {
+    "ecs": 10,
+    "ocsf": 10,
+    "splunk_hec": 10
+  },
+  "dead_jobs": 0,
+  "scope": "single local synthetic workload, not a production capacity or network loss claim"
+}

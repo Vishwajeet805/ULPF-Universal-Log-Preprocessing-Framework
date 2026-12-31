@@ -1,0 +1,30 @@
+{
+  "status": "PASS",
+  "corpus_sha256": "6bb405e7bc165346a7a90d37308e7fd462beea5e7570945dbf20a478f85b209e",
+  "adapters": 9,
+  "queued": 19,
+  "stored": 18,
+  "quarantined": 1,
+  "raw_integrity_verified": 18,
+  "exports": {
+    "ecs": {
+      "events": 18,
+      "action_counts": {
+        "ALLOW": 9,
+        "DENY": 9
+      },
+      "bytes": 41276
+    },
+    "ocsf": {
+      "events": 18,
+      "action_counts": {
+        "ALLOW": 9,
+        "DENY": 9
+      },
+      "bytes": 41778
+    }
+  },
+  "unsupported_projection": "422, whole export refused; 19 UES retained",
+  "ui_links": "served",
+  "browser_render": "not tested by HTTP smoke"
+}

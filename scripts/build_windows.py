@@ -43,6 +43,8 @@ def main():
     app.mkdir()
     for name in ("ulpf", "plugins", "contracts", "datasets", "docs"):
         shutil.copytree(ROOT / name, app / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.db"))
+    (app / "scripts").mkdir()
+    shutil.copy2(ROOT / "scripts" / "manage_users.py", app / "scripts")
     (app / "reports").mkdir()
     shutil.copy2(ROOT / "reports" / "phase4_benchmark.json", app / "reports")
     for name in ("launcher.py", "START_ULPF.cmd", "STOP_ULPF.cmd", "README.txt"):

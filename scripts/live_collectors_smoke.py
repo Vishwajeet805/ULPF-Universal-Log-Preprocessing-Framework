@@ -105,7 +105,9 @@ def main():
                 for name in ("octet","udp","tail"):check(c.post("/api/v2/collectors/"+name+"/stop"))
                 q=check(c.get("/api/v2/queue/stats")).json()
                 assert q["counts"]["DEAD"]==0 and q["active_jobs"]==0
-                print(json.dumps({"status":"PASS","synthetic_loopback_tcp_events":total,"tcp_clients":2,
+                forensic=check(c.get("/api/v3/forensics/verify")).json()
+                assert forensic["status"]=="PASS", forensic
+                print(json.dumps({"forensic_verification":forensic,"status":"PASS","synthetic_loopback_tcp_events":total,"tcp_clients":2,
                   "queue_max_active":128,"elapsed_seconds":round(elapsed,3),"end_to_end_events_per_second":round(total/elapsed,2),
                   "backpressure_waits":stats["backpressure"],"tcp_rejected":stats["rejected"],
                   "tcp_octet_events":1,"udp_events":1,"file_tail_events":2,"file_resume":"no duplicate",

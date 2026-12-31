@@ -5,3 +5,8 @@ __pycache__/
 .venv/
 
 dist/
+
+# Private local security material
+*.forensic.key
+users.json
+security-private/

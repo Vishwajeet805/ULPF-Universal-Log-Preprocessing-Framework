@@ -26,6 +26,9 @@ from .runtime import resolve_runtime
 from .queue import DurableQueue, QueueWorkers, QueueConflict, QueueCapacity, QueueNotFound
 from .collectors import CollectorManager, CollectorError
 from .siem import SiemExport, ExportError
+from .rbac import PasswordDirectory
+from .forensics import ForensicLedger
+from .retention import RetentionManager
 
 
 class PasteRequest(BaseModel):
@@ -113,7 +116,7 @@ class IntelligentApprovalRequest(BaseModel):
 
 class NetworkCollectorRequest(BaseModel):
     collector_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,48}$")
-    kind: str = Field(pattern=r"^(tcp|udp)$")
+    kind: str = Field(pattern=r"^(tcp|udp|tls)$")
     host: str = Field(default="127.0.0.1", max_length=15)
     port: int = Field(default=5514, ge=0, le=65535)
     framing: str = Field(default="newline", pattern=r"^(newline|octet)$")
@@ -128,6 +131,17 @@ class FileCollectorRequest(BaseModel):
 class VersionCreateRequest(BaseModel):
     bump_type: str = Field(pattern=r"^(patch|minor|major)$")
     release_notes: str = Field(default="", max_length=4000)
+
+
+class RetentionPolicyRequest(BaseModel):
+    days: int = Field(ge=1,le=3650,strict=True)
+
+
+class RetentionHoldRequest(BaseModel):
+    kind: str = Field(pattern=r"^(raw|file)$")
+    record_id: str = Field(min_length=1,max_length=100)
+    reason: str | None = Field(default=None,max_length=200)
+    release: StrictBool = False
 
 
 def create_app(db_path: str | None = None, plugin_root: str | None = None) -> FastAPI:
@@ -145,6 +159,10 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     workers = QueueWorkers(queue) if queue is not None else None
     collectors = CollectorManager(queue, Path(os.environ.get("ULPF_COLLECTOR_FILE_ROOT", str(runtime.db.parent / "collector-inputs")))) if queue else None
     siem = SiemExport(store, runtime.db.parent / "siem-outbox") if queue else None
+
+    ledger = ForensicLedger(store) if queue else None
+    retention = RetentionManager(store, ledger) if ledger else None
+    directory = PasswordDirectory(os.environ["ULPF_RBAC_FILE"]) if os.getenv("ULPF_RBAC_FILE") else None
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -167,7 +185,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     app.add_middleware(RequestGuard, limits=security_limits,
                        username=os.getenv("ULPF_OPERATOR_USERNAME", "operator"),
                        password=os.getenv("ULPF_OPERATOR_PASSWORD"),
-                       require_auth=bool(os.getenv("VERCEL")) or os.getenv("ULPF_REQUIRE_AUTH") == "1")
+                       require_auth=bool(os.getenv("VERCEL")) or os.getenv("ULPF_REQUIRE_AUTH") == "1",
+                       directory=directory, audit=store.record_audit if ledger else None)
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError):
         # Never echo raw log input (including malformed Unicode) in an error.
@@ -184,6 +203,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     app.state.queue_workers = workers
     app.state.collectors = collectors
     app.state.siem = siem
+    app.state.forensics = ledger
+    app.state.retention = retention
 
     if static_dir.exists():
         app.mount("/static", StaticFiles(directory=static_dir), name="static")
@@ -197,7 +218,9 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
         return {
             "status": "ok",
             "plugins": len(registry.plugins),
-            "phase": 5,
+            "phase": 6,
+            "forensic_ledger": ledger is not None,
+            "rbac_configured": directory is not None,
             "offline_core": True,
             "durable_queue": queue is not None,
             "live_collectors": collectors is not None,
@@ -214,6 +237,64 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
                 "max_batch_bytes": security_limits.max_batch_bytes,
             },
         }
+
+    def require_persistent(service):
+        if service is None:
+            raise HTTPException(409, "Requires persistent local runtime")
+        return service
+
+    @app.get("/api/v3/security/session")
+    def session(request: Request):
+        return {**request.state.principal, "forensics_available":ledger is not None}
+
+    @app.get("/api/v3/forensics/status")
+    def forensic_status():
+        return require_persistent(ledger).seal_status()
+
+    @app.get("/api/v3/forensics/verify")
+    def forensic_verify(limit: int = Query(50000,ge=1,le=50000)):
+        return require_persistent(ledger).verify(limit)
+
+    @app.get("/api/v3/forensics/checkpoint")
+    def forensic_checkpoint():
+        try:
+            return require_persistent(ledger).checkpoint()
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
+
+    @app.post("/api/v3/forensics/checkpoint/verify")
+    def forensic_verify_checkpoint(anchor: dict[str,Any]):
+        try:
+            return require_persistent(ledger).verify(anchor=anchor)
+        except (ValueError,TypeError,UnicodeError) as exc:
+            raise HTTPException(422,"Invalid checkpoint") from exc
+
+    @app.get("/api/v3/retention/policy")
+    def retention_policy():
+        return require_persistent(retention).policy()
+
+    @app.post("/api/v3/retention/policy")
+    def retention_set_policy(body: RetentionPolicyRequest):
+        return require_persistent(retention).policy(body.days)
+
+    @app.get("/api/v3/retention/review")
+    def retention_review(limit: int = Query(100,ge=1,le=500)):
+        return require_persistent(retention).review(limit)
+
+    @app.post("/api/v3/retention/hold")
+    def retention_hold(body: RetentionHoldRequest):
+        try:
+            return require_persistent(retention).hold(body.kind,body.record_id,body.reason,body.release)
+        except ValueError as exc:
+            raise HTTPException(400,str(exc)) from exc
+
+    @app.get("/api/v3/retention/archive")
+    def retention_archive(limit: int = Query(20,ge=1,le=50)):
+        try:
+            body=require_persistent(retention).archive(limit)
+            return JSONResponse(body,headers={"Content-Disposition":'attachment; filename="ulpf-retention-archive.json"'})
+        except ValueError as exc:
+            raise HTTPException(409,str(exc)) from exc
 
     @app.get("/api/v1/overview")
     def overview() -> dict[str, object]:
