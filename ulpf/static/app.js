@@ -18,10 +18,11 @@ async function api(url, options={}, returnResponse=false) {
 function switchScreen(name) {
   document.querySelectorAll('.screen').forEach(el => el.classList.toggle('active', el.id === `screen-${name}`));
   document.querySelectorAll('.nav-item').forEach(el => el.classList.toggle('active', el.dataset.screen === name));
-  $('screen-title').textContent = ({overview:'Overview', ingestion:'Ingestion', queue:'Ingestion Queue', explorer:'Unified Event Explorer', inspector:'Hero Event Inspector', registry:'Parser Registry', onboarding:'Unknown Event / Onboarding'})[name];
+  $('screen-title').textContent = ({overview:'Overview', ingestion:'Ingestion', queue:'Ingestion Queue', collectors:'Live Collectors / SIEM', explorer:'Unified Event Explorer', inspector:'Hero Event Inspector', registry:'Parser Registry', onboarding:'Unknown Event / Onboarding'})[name];
   if (name === 'overview') loadOverview();
   if (name === 'explorer') loadEvents();
   if (name === 'queue') refreshQueue();
+  if (name === 'collectors') refreshCollectors();
   if (name === 'registry') { loadRegistry(); loadDrafts(); }
   if (name === 'onboarding') { loadUnknownState(); refreshAdvancedCandidates(); }
 }
@@ -551,3 +552,75 @@ $('advanced-demo').addEventListener('click',async ()=>{
     $('advanced-discover').click();
   } catch(e) {toast(e.message,true);}
 });
+
+let collectorRefreshing=false, siemPreview=null;
+async function refreshCollectors() {
+  if (!$('screen-collectors').classList.contains('active') || collectorRefreshing) return;
+  collectorRefreshing=true;
+  try {
+    const [data,siem]=await Promise.all([api('/api/v2/collectors'),api('/api/v2/siem/status')]);
+    $('collector-status').textContent=data.available ? 'Persistent local runtime · '+data.collectors.length+' collector(s) · '+(data.remote_bind_enabled?'Explicit remote bind enabled':'Loopback only') : 'Live collectors require the persistent offline runtime.';
+    $('collector-root').textContent='Input directory: '+(data.file_root || 'not available');
+    $('collector-list').innerHTML=data.collectors.map(c=>`<article class="collector-card">
+      <div class="panel-head"><div><h3>${esc(c.collector_id)}</h3><p class="evidence-note">${esc(c.kind.toUpperCase())} · ${esc(c.relative_path || (c.address+':'+c.port))}</p></div><span class="badge">${esc(c.state)}</span></div>
+      <div class="collector-metrics"><div><small>Durable accepted</small><strong>${c.accepted}</strong></div><div><small>Rejected</small><strong>${c.rejected}</strong></div><div><small>Backpressure</small><strong>${c.backpressure}</strong></div><div><small>UDP queue drops</small><strong>${c.udp_dropped}</strong></div></div>
+      <p class="evidence-note">Connections: ${c.active_connections} · Rejected connections: ${c.connections_rejected} · Incomplete frames: ${c.incomplete_frames} ${c.offset==null?'':'· Checkpoint: '+c.offset} ${c.last_error?'· '+esc(c.last_error):''}</p>
+      <div class="button-row"><button class="button small collector-receipt-btn" data-id="${esc(c.collector_id)}">Receipts</button><button class="button small collector-stop-btn" data-id="${esc(c.collector_id)}" ${['RUNNING','STOPPING'].includes(c.state)?'':'disabled'}>Stop</button></div></article>`).join('') || 'No collectors started.';
+    $('siem-status').textContent=siem.available ? 'Outbox: '+siem.outbox+' · Latest cursor: '+siem.latest_cursor+' · Spools: '+(siem.spools.map(x=>x.target+'='+x.cursor).join(', ')||'none') : 'Available in persistent offline runtime only.';
+    for(const id of ['collector-start-network','collector-start-file','siem-pull','siem-spool']) $(id).disabled=!data.available;
+  } catch(e) { $('collector-status').textContent='Status unavailable: '+e.message; }
+  finally { collectorRefreshing=false; }
+}
+$('collector-refresh').onclick=refreshCollectors;
+$('collector-start-network').onclick=async ()=>{
+  try {
+    const c=await api('/api/v2/collectors/network',{method:'POST',body:JSON.stringify({
+      collector_id:$('collector-id').value,kind:$('collector-kind').value,host:$('collector-host').value,
+      port:Number($('collector-port').value),framing:$('collector-framing').value})});
+    toast('Listener started on '+c.address+':'+c.port);refreshCollectors();
+  } catch(e){toast(e.message,true);}
+};
+$('collector-start-file').onclick=async ()=>{
+  try {
+    await api('/api/v2/collectors/file',{method:'POST',body:JSON.stringify({collector_id:$('file-collector-id').value,
+      path:$('file-collector-path').value,reset_checkpoint:$('file-collector-reset').checked})});
+    $('file-collector-reset').checked=false;toast('File monitoring started');refreshCollectors();
+  } catch(e){toast(e.message,true);}
+};
+$('collector-list').onclick=async e=>{
+  const id=e.target.dataset.id;if(!id)return;
+  try{
+    if(e.target.classList.contains('collector-stop-btn')){
+      await api('/api/v2/collectors/'+encodeURIComponent(id)+'/stop',{method:'POST'});refreshCollectors();
+    } else if(e.target.classList.contains('collector-receipt-btn')){
+      const rows=await api('/api/v2/collectors/'+encodeURIComponent(id)+'/receipts');
+      $('collector-receipts').textContent=pretty(rows);
+    }
+  }catch(err){toast(err.message,true);}
+};
+$('siem-pull').onclick=async ()=>{
+  try {
+    const target=$('siem-target').value, after=Number($('siem-cursor').value);
+    const res=await api('/api/v2/siem/pull/'+target+'?after='+encodeURIComponent(after)+'&limit=100',{},true);
+    const body=await res.text(),next=res.headers.get('X-ULPF-Next-Cursor');
+    siemPreview={target,after,next,body};
+    $('siem-download').disabled=false;
+    $('siem-result').textContent='Count: '+res.headers.get('X-ULPF-Count')+' · Next cursor: '+next+' · More: '+res.headers.get('X-ULPF-Has-More')+'\n'+body.slice(0,16000);
+    // Preview does not advance the operator's cursor; downloading applies the next cursor.
+  }catch(e){siemPreview=null;$('siem-download').disabled=true;toast(e.message,true);}
+};
+for(const id of ['siem-target','siem-cursor']) $(id).addEventListener('input',()=>{siemPreview=null;$('siem-download').disabled=true;});
+$('siem-download').onclick=()=>{
+  if(!siemPreview)return;
+  const url=URL.createObjectURL(new Blob([siemPreview.body],{type:'application/x-ndjson'}));
+  const a=document.createElement('a');a.href=url;a.download='ulpf-'+siemPreview.target+'-'+siemPreview.after+'-'+siemPreview.next+'.ndjson';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  $('siem-cursor').value=siemPreview.next;siemPreview=null;$('siem-download').disabled=true;
+};
+$('siem-spool').onclick=async ()=>{
+  try{
+    const data=await api('/api/v2/siem/spool/'+$('siem-target').value,{method:'POST'});
+    $('siem-result').textContent=pretty(data);refreshCollectors();
+  }catch(e){toast(e.message,true);}
+};
+setInterval(refreshCollectors,2000);

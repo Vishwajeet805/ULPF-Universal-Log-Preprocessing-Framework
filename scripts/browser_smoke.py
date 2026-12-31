@@ -151,10 +151,33 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             page.locator('#ingest-text').fill(spec['holdout'][0])
             page.locator('#process-paste').click()
             expect(page.locator('#batch-summary')).to_have_text('1 stored · 0 quarantined')
+            # Phase 5: start a TCP collector via UI, deliver a real syslog frame,
+            # inspect durable receipt, stop listener and spool a compatible page.
+            page.locator('[data-screen="collectors"]').click()
+            expect(page.locator('#collector-start-network')).to_be_enabled()
+            page.locator('#collector-port').fill('0')
+            with page.expect_response(lambda res: res.url.endswith('/api/v2/collectors/network')) as started:
+                page.locator('#collector-start-network').click()
+            assert started.value.status==201
+            live_port=started.value.json()['port']
+            live_raw=(ROOT/'plugins'/'syslog'/'fixtures'/'allow.log').read_bytes().rstrip(b'\r\n')
+            with socket.create_connection(('127.0.0.1',live_port),timeout=5) as live_socket:
+                live_socket.sendall(live_raw+b'\n')
+            expect(page.locator('.collector-card').first).to_contain_text('RUNNING')
+            expect(page.locator('.collector-card .collector-metrics strong').first).to_have_text('1',timeout=10000)
+            page.locator('.collector-receipt-btn').first.click()
+            expect(page.locator('#collector-receipts')).to_contain_text('request_id')
+            page.locator('.collector-stop-btn').first.click()
+            expect(page.locator('.collector-card').first).to_contain_text('STOPPED')
+            page.locator('#siem-target').select_option('ues')
+            page.locator('#siem-pull').click()
+            expect(page.locator('#siem-result')).to_contain_text('Next cursor:')
+            page.locator('#siem-spool').click()
+            expect(page.locator('#siem-result')).to_contain_text('"sha256"')
             snapshots=[]
             for width,height in [(1440,900),(390,844)]:
                 page.set_viewport_size({'width':width,'height':height})
-                for screen in ['overview','ingestion','queue','explorer','inspector','registry','onboarding']:
+                for screen in ['overview','ingestion','queue','collectors','explorer','inspector','registry','onboarding']:
                     page.locator(f'[data-screen="{screen}"]').click()
                     page.wait_for_timeout(150)
                     data=page.evaluate('() => ({scroll: document.documentElement.scrollWidth, viewport: innerWidth})')

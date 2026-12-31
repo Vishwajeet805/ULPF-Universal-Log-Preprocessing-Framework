@@ -24,6 +24,8 @@ from .storage import SQLiteStore
 from .security import SecurityLimits, RequestGuard
 from .runtime import resolve_runtime
 from .queue import DurableQueue, QueueWorkers, QueueConflict, QueueCapacity, QueueNotFound
+from .collectors import CollectorManager, CollectorError
+from .siem import SiemExport, ExportError
 
 
 class PasteRequest(BaseModel):
@@ -109,6 +111,20 @@ class IntelligentApprovalRequest(BaseModel):
     spec_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class NetworkCollectorRequest(BaseModel):
+    collector_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,48}$")
+    kind: str = Field(pattern=r"^(tcp|udp)$")
+    host: str = Field(default="127.0.0.1", max_length=15)
+    port: int = Field(default=5514, ge=0, le=65535)
+    framing: str = Field(default="newline", pattern=r"^(newline|octet)$")
+
+
+class FileCollectorRequest(BaseModel):
+    collector_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,48}$")
+    path: str = Field(min_length=1, max_length=240)
+    reset_checkpoint: StrictBool = False
+
+
 class VersionCreateRequest(BaseModel):
     bump_type: str = Field(pattern=r"^(patch|minor|major)$")
     release_notes: str = Field(default="", max_length=4000)
@@ -127,6 +143,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     # Serverless demo state is ephemeral; do not advertise durable background work there.
     queue = None if runtime.temporary else DurableQueue(store, engine)
     workers = QueueWorkers(queue) if queue is not None else None
+    collectors = CollectorManager(queue, Path(os.environ.get("ULPF_COLLECTOR_FILE_ROOT", str(runtime.db.parent / "collector-inputs")))) if queue else None
+    siem = SiemExport(store, runtime.db.parent / "siem-outbox") if queue else None
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -135,6 +153,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
         try:
             yield
         finally:
+            if collectors:
+                await run_in_threadpool(collectors.stop_all)
             if workers:
                 await run_in_threadpool(workers.stop)
 
@@ -162,6 +182,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
     app.state.engine = engine
     app.state.queue = queue
     app.state.queue_workers = workers
+    app.state.collectors = collectors
+    app.state.siem = siem
 
     if static_dir.exists():
         app.mount("/static", StaticFiles(directory=static_dir), name="static")
@@ -178,6 +200,8 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
             "phase": 5,
             "offline_core": True,
             "durable_queue": queue is not None,
+            "live_collectors": collectors is not None,
+            "siem_cursor_exports": siem is not None,
             "queue_workers": sum(t.is_alive() for t in workers.threads) if workers else 0,
             "runtime_mode": runtime.mode,
             "temporary_state": runtime.temporary,
@@ -395,6 +419,68 @@ def create_app(db_path: str | None = None, plugin_root: str | None = None) -> Fa
         response.headers["Location"] = f"/api/v2/queue/requests/{receipt['request_id']}"
         response.headers["X-ULPF-File-ID"] = receipt["file_id"]
         return receipt
+
+    def local_collectors():
+        if collectors is None:
+            raise HTTPException(503, "live collectors require persistent local runtime")
+        return collectors
+
+    def local_siem():
+        if siem is None:
+            raise HTTPException(503, "SIEM export streams require persistent local runtime")
+        return siem
+
+    @app.get("/api/v2/collectors")
+    def collector_status():
+        return collectors.info() if collectors else {"available":False,"collectors":[]}
+
+    @app.post("/api/v2/collectors/network", status_code=201)
+    def start_network_collector(body: NetworkCollectorRequest):
+        try:
+            return local_collectors().start_network(body.collector_id,body.kind,body.host,body.port,body.framing)
+        except CollectorError as exc:
+            raise HTTPException(409,str(exc)) from exc
+
+    @app.post("/api/v2/collectors/file", status_code=201)
+    def start_file_collector(body: FileCollectorRequest):
+        try:
+            return local_collectors().start_file(body.collector_id,body.path,reset=body.reset_checkpoint)
+        except (CollectorError, OSError) as exc:
+            raise HTTPException(409,str(exc) if isinstance(exc,CollectorError) else "unable to open input file") from exc
+
+    @app.post("/api/v2/collectors/{collector_id}/stop")
+    def stop_collector(collector_id: str):
+        try:
+            return local_collectors().stop(collector_id)
+        except KeyError as exc:
+            raise HTTPException(404,"collector not found") from exc
+
+    @app.get("/api/v2/collectors/{collector_id}/receipts")
+    def collector_receipts(collector_id: str, limit: int = Query(50,ge=1,le=200)):
+        return local_collectors().receipts(collector_id,limit)
+
+    @app.get("/api/v2/siem/status")
+    def siem_status():
+        return {"available":True, **siem.status()} if siem else {"available":False}
+
+    @app.get("/api/v2/siem/pull/{target}")
+    def siem_pull(target: str, after: int = Query(0,ge=0,le=9223372036854775807), limit: int = Query(100,ge=1,le=100)):
+        try:
+            page = local_siem().page(target,after,limit)
+            return Response(page["body"],media_type="application/x-ndjson",headers={
+                "X-ULPF-Next-Cursor":str(page["next_cursor"]), "X-ULPF-Count":str(page["count"]),
+                "X-ULPF-Has-More":str(page["has_more"]).lower(), "Cache-Control":"no-store"})
+        except ExportError as exc:
+            raise HTTPException(422,str(exc)) from exc
+
+    @app.post("/api/v2/siem/spool/{target}")
+    def siem_spool(target: str, limit: int = Query(100,ge=1,le=100)):
+        try:
+            return local_siem().spool(target,limit)
+        except ExportError as exc:
+            raise HTTPException(422,str(exc)) from exc
+        except OSError as exc:
+            raise HTTPException(503,"outbox write failed; pending batch retained") from exc
 
     @app.get("/api/v2/queue/stats")
     def queue_stats():

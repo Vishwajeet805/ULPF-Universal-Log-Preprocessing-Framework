@@ -801,3 +801,21 @@ button:disabled { opacity: .6; cursor: not-allowed; }
 @media(max-width:760px) {
   #intelligent-onboarding .two-col, #intelligent-onboarding .form-grid { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Phase 5 live input controls and durable SIEM export status. */
+#screen-collectors .two-col { grid-template-columns: repeat(2, minmax(0,1fr)); }
+#screen-collectors > .panel { margin-bottom: 22px; }
+#screen-collectors .form-grid label { display:block; }
+#screen-collectors input[type=checkbox] { width:auto; margin-right:6px; }
+#screen-collectors .evidence-note { overflow-wrap:anywhere; }
+.collector-list { display:grid; gap:12px; margin:16px 0; }
+.collector-card { min-width:0; border:1px solid var(--line); border-radius:12px; padding:14px; background:var(--panel-2); }
+.collector-card .panel-head { margin-bottom:12px; }
+.collector-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px; }
+.collector-metrics div { min-width:0; display:grid; gap:6px; border:1px solid var(--line); border-radius:8px; padding:8px; }
+.collector-metrics small { color:var(--muted); overflow-wrap:anywhere; }
+.collector-metrics strong { font-size:18px; color:var(--accent); }
+@media(max-width:760px) {
+  #screen-collectors .two-col { grid-template-columns:minmax(0,1fr); }
+  .collector-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
