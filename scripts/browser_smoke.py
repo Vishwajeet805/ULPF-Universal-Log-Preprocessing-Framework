@@ -20,9 +20,9 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
         with sync_playwright() as p:
             browser=p.chromium.launch(executable_path=os.environ.get("ULPF_CHROMIUM_PATH") or None)
             page=browser.new_page(viewport={'width':1440,'height':900})
-            errors=[]; failed=[]
+            errors=[]; failed=[]; request_failures=[]; verified_downloads=[]
             page.on('pageerror',lambda e:errors.append(str(e)))
-            page.on('requestfailed',lambda req:failed.append(req.url))
+            page.on('requestfailed',lambda req:request_failures.append({'url':req.url,'method':req.method,'error':req.failure}))
             page.on('response',lambda res:failed.append(f'{res.status} {res.url}') if res.status >= 400 else None)
             page.goto(url)
             expect(page.locator('#m-plugins')).to_have_text('9')
@@ -35,9 +35,13 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
             for target in ("ecs", "ocsf"):
                 with page.expect_download() as projected:
                     page.locator(f'a[href="/api/v2/export/{target}/ndjson"]').click()
-                rows = [json.loads(line) for line in Path(projected.value.path()).read_text().splitlines()]
+                download = projected.value
+                assert download.url == f'{url}/api/v2/export/{target}/ndjson'
+                assert download.failure() is None
+                rows = [json.loads(line) for line in Path(download.path()).read_text().splitlines()]
                 assert len(rows) == 10
                 assert all(("ecs" if target == "ecs" else "class_uid") in row for row in rows)
+                verified_downloads.append(download.url)
             page.locator('#f-action').select_option('DENY')
             page.locator('#apply-filters').click()
             expect(page.locator('#event-count')).to_have_text('5 events')
@@ -131,10 +135,26 @@ with tempfile.TemporaryDirectory(prefix='ulpf-ui-') as d:
                     page.wait_for_timeout(150)
                     data=page.evaluate('() => ({scroll: document.documentElement.scrollWidth, viewport: innerWidth})')
                     snapshots.append([width,screen,data])
-            print(json.dumps({'workflow':'PASS', 'page_errors': errors,'failed_requests':failed,'viewports':snapshots},indent=2))
+            # Chromium aborts document navigation when an attachment becomes a download.
+            # Suppress at most one ERR_ABORTED GET per independently verified download.
+            # Any other error (including HTTP errors and unrelated aborts) remains fatal.
+            expected_aborts=[]
+            unmatched_downloads=verified_downloads.copy()
+            for failure in request_failures:
+                if (failure['method']=='GET' and failure['error']=='net::ERR_ABORTED'
+                        and failure['url'] in unmatched_downloads):
+                    unmatched_downloads.remove(failure['url'])
+                    expected_aborts.append(failure)
+                else:
+                    failed.append(failure)
+            layout_ok=all(item[2]['scroll'] <= item[2]['viewport']+1 for item in snapshots)
+            print(json.dumps({'workflow':'PASS' if not errors and not failed and layout_ok else 'FAIL',
+                              'page_errors':errors,'failed_requests':failed,
+                              'verified_downloads':verified_downloads,'expected_download_aborts':expected_aborts,
+                              'viewports':snapshots},indent=2))
             assert not errors
             assert not failed, failed
-            assert all(item[2]['scroll'] <= item[2]['viewport']+1 for item in snapshots), 'Document overflows viewport; inspect individual screens'
+            assert layout_ok, 'Document overflows viewport; inspect individual screens'
             browser.close()
     finally:
         proc.terminate();proc.wait(timeout=10)
