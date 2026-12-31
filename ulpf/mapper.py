@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+import re
 from typing import Any
 
 from .errors import MappingError
@@ -20,7 +21,11 @@ def _cast(value: Any, cast_name: str | None) -> Any:
         return value
     try:
         if cast_name == "integer":
-            return int(value)
+            if type(value) is int:
+                return value
+            if isinstance(value, str) and re.fullmatch(r"[+-]?[0-9]+", value.strip()):
+                return int(value)
+            raise ValueError("integer cast requires an integer or decimal integer string")
         if cast_name == "string":
             return str(value)
     except (TypeError, ValueError) as exc:

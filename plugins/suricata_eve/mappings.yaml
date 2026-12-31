@@ -1,0 +1,31 @@
+mapping_version: 1.0.0
+extension_namespace: suricata_eve
+defaults:
+  event.category: network
+  event.type: connection
+  observer.vendor: OISF
+  observer.product: Suricata
+fields:
+  timestamp:
+    target: '@timestamp'
+    required: true
+  verdict_action:
+    target: event.action
+    required: true
+    transform: normalize_action
+  source_ip:
+    target: source.ip
+    required: true
+  destination_ip:
+    target: destination.ip
+    required: true
+  source_port:
+    target: source.port
+    cast: integer
+  destination_port:
+    target: destination.port
+    cast: integer
+  proto:
+    target: network.transport
+    required: true
+    transform: normalize_transport

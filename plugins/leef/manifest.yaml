@@ -1,0 +1,11 @@
+id: leef
+version: 1.0.0
+vendor: IBM
+product: LEEF
+format: leef
+enabled: true
+parser:
+  file: parser.py
+  function: parse
+detection: detection.yaml
+mappings: mappings.yaml

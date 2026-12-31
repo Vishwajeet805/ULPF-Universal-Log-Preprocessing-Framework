@@ -149,6 +149,10 @@
               <button class="button small" data-dataset="mixed">Load</button>
             </div>
             <div class="dataset-card">
+              <div><strong>Nine-source interoperability batch</strong><p>18 events · five existing adapters + AWS VPC · LEEF · RFC3164 · Suricata EVE</p></div>
+              <button class="button small" data-dataset="phase3">Load</button>
+            </div>
+            <div class="dataset-card">
               <div><strong>Unknown source</strong><p>Shows safe quarantine and onboarding evidence.</p></div>
               <button class="button small" data-dataset="unknown">Load</button>
             </div>
@@ -187,7 +191,8 @@
 
       <section class="screen" id="screen-explorer">
         <article class="panel filters-panel">
-          <div class="panel-head"><div><p class="eyebrow">CROSS-VENDOR SEARCH</p><h3>Unified Event Explorer</h3></div><div class="button-row"><a class="button small" href="/api/v1/export/ndjson">Export NDJSON</a><button id="clear-filters" class="button ghost">Clear filters</button></div></div>
+          <div class="panel-head"><div><p class="eyebrow">CROSS-VENDOR SEARCH</p><h3>Unified Event Explorer</h3></div><div class="button-row"><a class="button small" href="/api/v1/export/ndjson">Export UES</a><a class="button small" href="/api/v2/export/ecs/ndjson" title="ECS 8.17 network-decision profile">Export ECS</a><a class="button small" href="/api/v2/export/ocsf/ndjson" title="OCSF 1.3 network-decision profile">Export OCSF</a><button id="clear-filters" class="button ghost">Clear filters</button></div></div>
+          <p class="evidence-note">ECS / OCSF: validated network-decision profiles, first 1,000 stored events (ingestion order); export fails if any selected event is unsupported. UES preserves all original fields.</p>
           <div class="filters">
             <input id="f-search" aria-label="Search normalized events" placeholder="Search any normalized field" />
             <select id="f-action" aria-label="Filter by action"><option value="">All actions</option><option>ALLOW</option><option>DENY</option></select>

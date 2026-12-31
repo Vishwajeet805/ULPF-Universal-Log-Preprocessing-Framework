@@ -1,0 +1,209 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ULPF OCSF aligned network-decision profile v1.0.0 (local subset)",
+  "type": "object",
+  "properties": {
+    "category_uid": {
+      "const": 4
+    },
+    "class_uid": {
+      "const": 4001
+    },
+    "activity_id": {
+      "const": 0
+    },
+    "type_uid": {
+      "const": 400100
+    },
+    "severity_id": {
+      "const": 0
+    },
+    "action_id": {
+      "type": "integer",
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "time": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "1.3.0"
+        },
+        "profiles": {
+          "const": [
+            "security_control"
+          ]
+        },
+        "product": {
+          "type": "object",
+          "properties": {
+            "vendor_name": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "vendor_name",
+            "name"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "version",
+        "profiles",
+        "product"
+      ],
+      "additionalProperties": false
+    },
+    "src_endpoint": {
+      "type": "object",
+      "properties": {
+        "ip": {
+          "type": "string",
+          "format": "ip"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "ip"
+      ],
+      "additionalProperties": false
+    },
+    "dst_endpoint": {
+      "type": "object",
+      "properties": {
+        "ip": {
+          "type": "string",
+          "format": "ip"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "ip"
+      ],
+      "additionalProperties": false
+    },
+    "connection_info": {
+      "type": "object",
+      "properties": {
+        "protocol_num": {
+          "type": "integer",
+          "enum": [
+            1,
+            6,
+            17,
+            58
+          ]
+        },
+        "protocol_name": {
+          "enum": [
+            "icmp",
+            "tcp",
+            "udp",
+            "icmpv6"
+          ]
+        }
+      },
+      "required": [
+        "protocol_num",
+        "protocol_name"
+      ],
+      "additionalProperties": false
+    },
+    "raw_data": {
+      "type": "string"
+    },
+    "unmapped": {
+      "type": "object",
+      "properties": {
+        "ulpf": {
+          "type": "object",
+          "properties": {
+            "profile_version": {
+              "const": "1.0.0"
+            },
+            "event_id": {
+              "type": "string",
+              "pattern": "^evt_"
+            },
+            "raw_event_id": {
+              "type": "string",
+              "pattern": "^raw_"
+            },
+            "raw_sha256": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            },
+            "provenance": {
+              "type": "object"
+            },
+            "extensions": {
+              "type": "object"
+            },
+            "original_event": {
+              "type": "object"
+            },
+            "original_timestamp": {
+              "type": "string"
+            },
+            "original_observer": {
+              "type": "object"
+            },
+            "original_network": {
+              "type": "object"
+            }
+          },
+          "required": [
+            "profile_version",
+            "event_id",
+            "raw_event_id",
+            "raw_sha256",
+            "provenance",
+            "extensions",
+            "original_event",
+            "original_timestamp",
+            "original_observer",
+            "original_network"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "ulpf"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "category_uid",
+    "class_uid",
+    "activity_id",
+    "type_uid",
+    "severity_id",
+    "action_id",
+    "time",
+    "metadata",
+    "src_endpoint",
+    "dst_endpoint",
+    "raw_data",
+    "unmapped"
+  ],
+  "additionalProperties": false
+}

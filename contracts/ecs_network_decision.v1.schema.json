@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ULPF ECS aligned network-decision profile v1.0.0 (local subset)",
+  "type": "object",
+  "properties": {
+    "@timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ecs": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "const": "8.17.0"
+        }
+      },
+      "required": [
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "event": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "event"
+        },
+        "category": {
+          "const": [
+            "network"
+          ]
+        },
+        "type": {
+          "enum": [
+            [
+              "allowed"
+            ],
+            [
+              "denied"
+            ]
+          ]
+        },
+        "action": {
+          "enum": [
+            "allow",
+            "deny"
+          ]
+        },
+        "original": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "category",
+        "type",
+        "action",
+        "original"
+      ],
+      "additionalProperties": false
+    },
+    "source": {
+      "type": "object",
+      "properties": {
+        "ip": {
+          "type": "string",
+          "format": "ip"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "ip"
+      ],
+      "additionalProperties": false
+    },
+    "destination": {
+      "type": "object",
+      "properties": {
+        "ip": {
+          "type": "string",
+          "format": "ip"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        }
+      },
+      "required": [
+        "ip"
+      ],
+      "additionalProperties": false
+    },
+    "observer": {
+      "type": "object",
+      "properties": {
+        "vendor": {
+          "type": "string"
+        },
+        "product": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "vendor",
+        "product"
+      ],
+      "additionalProperties": false
+    },
+    "network": {
+      "type": "object",
+      "properties": {
+        "transport": {
+          "type": "string"
+        },
+        "application": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "additionalProperties": false
+    },
+    "ulpf": {
+      "type": "object",
+      "properties": {
+        "profile_version": {
+          "const": "1.0.0"
+        },
+        "event_id": {
+          "type": "string",
+          "pattern": "^evt_"
+        },
+        "raw_event_id": {
+          "type": "string",
+          "pattern": "^raw_"
+        },
+        "raw_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "provenance": {
+          "type": "object"
+        },
+        "extensions": {
+          "type": "object"
+        },
+        "original_event": {
+          "type": "object"
+        },
+        "original_timestamp": {
+          "type": "string"
+        },
+        "original_observer": {
+          "type": "object"
+        },
+        "original_network": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "profile_version",
+        "event_id",
+        "raw_event_id",
+        "raw_sha256",
+        "provenance",
+        "extensions",
+        "original_event",
+        "original_timestamp",
+        "original_observer",
+        "original_network"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "@timestamp",
+    "ecs",
+    "event",
+    "source",
+    "destination",
+    "observer",
+    "ulpf"
+  ],
+  "additionalProperties": false
+}

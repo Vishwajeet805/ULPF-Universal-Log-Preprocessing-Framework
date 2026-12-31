@@ -1,0 +1,4 @@
+confidence: 0.95
+rules:
+  all_regex:
+  - ^2\s+(?:\d{12}|-)\s+(?:eni-[0-9a-fA-F]+|-)\s+

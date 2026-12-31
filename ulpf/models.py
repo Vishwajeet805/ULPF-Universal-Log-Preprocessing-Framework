@@ -52,9 +52,9 @@ class Observer(BaseModel):
 
 class RawReference(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    event_id: str
+    event_id: str = Field(pattern=r"^raw_")
     payload: str
-    sha256: str
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
 class FieldTrace(BaseModel):
@@ -70,7 +70,7 @@ class Provenance(BaseModel):
     parser_id: str
     parser_version: str
     mapping_version: str
-    detection_confidence: float
+    detection_confidence: float = Field(ge=0, le=1, allow_inf_nan=False)
     detection_evidence: list[str]
     field_trace: dict[str, FieldTrace] = Field(default_factory=dict)
 
@@ -78,7 +78,7 @@ class Provenance(BaseModel):
 class UniversalEvent(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    event_id: str
+    event_id: str = Field(pattern=r"^evt_")
     timestamp: str = Field(alias="@timestamp")
     event: EventCore
     source: Endpoint = Field(default_factory=Endpoint)

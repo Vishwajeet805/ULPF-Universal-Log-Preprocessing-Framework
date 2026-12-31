@@ -21,7 +21,7 @@ def test_portable_registration_survives_restart(monkeypatch, tmp_path):
         response = client.post(f"/api/v1/onboarding/drafts/{draft['draft_id']}/register", json={})
         assert response.status_code == 200, response.text
     with TestClient(create_app()) as client:
-        assert client.get('/health').json()['plugins'] == 6
+        assert client.get('/health').json()['plugins'] == 10
         assert client.post('/api/v1/ingest/paste', json={'payload': SAMPLE}).json()['status'] == 'STORED'
 
 
@@ -39,7 +39,7 @@ def test_hosted_runtime_seeds_writable_plugins_and_handles_missing_draft(monkeyp
         assert client.get('/health').json()['temporary_state'] is True
         assert client.get('/api/v1/plugins').status_code == 401
         client.auth = ('operator', 'test-password')
-        assert len(client.get('/api/v1/plugins').json()) == 5
+        assert len(client.get('/api/v1/plugins').json()) == 9
         draft = client.post('/api/v1/onboarding/drafts', json=BODY).json()
         response = client.post(f"/api/v1/onboarding/drafts/{draft['draft_id']}/register", json={})
         assert response.status_code == 200, response.text
@@ -48,7 +48,7 @@ def test_hosted_runtime_seeds_writable_plugins_and_handles_missing_draft(monkeyp
     monkeypatch.setenv('VERCEL_DEPLOYMENT_ID', 'next-runtime')
     with TestClient(create_app()) as client:
         client.auth = ('operator', 'test-password')
-        assert client.get('/health').json()['plugins'] == 5
+        assert client.get('/health').json()['plugins'] == 9
         assert client.get(f"/api/v1/onboarding/drafts/{draft['draft_id']}").status_code == 404
 
         response = client.post('/api/v1/onboarding/demo/register-and-verify', json={'draft':BODY,'draft_id':draft['draft_id']})
@@ -89,7 +89,7 @@ def test_hosted_fallback_keeps_review_validation_and_security(monkeypatch, tmp_p
         assert client.post(endpoint, json={"draft": BODY, "detection_rules":{"rules":{"all_regex":[".*"]}}}).status_code == 400
         assert client.post(endpoint, json={"draft": BODY, "fixtures":["not a matching log"]}).status_code == 400
         assert client.post(endpoint, json={"draft": BODY | {"mappings":{"action":"event.action"}}}).status_code == 400
-        assert len(client.get("/api/v1/plugins").json()) == 5
+        assert len(client.get("/api/v1/plugins").json()) == 9
         result = client.post("/api/v1/onboarding/demo/test", json={"draft": BODY, "payload": SAMPLE})
         assert result.status_code == 200
         assert result.json()["validation"]["ready_for_plugin_review"]

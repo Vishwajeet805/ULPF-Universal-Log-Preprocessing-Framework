@@ -20,6 +20,7 @@ This index organizes existing documentation. Historical phase records and roadma
 
 - [V2 Phase 1: performance and evidence foundation](development/V2_PHASE_1_FOUNDATION.md)
 - [V2 Phase 2: reliable asynchronous ingestion](development/V2_PHASE_2_DURABLE_QUEUE.md)
+- [V2 Phase 3: parser coverage and schema interoperability](development/V2_PHASE_3_SCHEMA_INTEROPERABILITY.md)
 
 - [Offline distribution development tracker](development/OFFLINE_DISTRIBUTION_TRACKER.md)
 - [Offline candidate release notes](development/OFFLINE_CANDIDATE_RELEASE_NOTES.md)
@@ -79,3 +80,4 @@ These remain beside their JSON outputs so existing report generators continue wo
 - [final_gate_report.md](../reports/final_gate_report.md)
 - [phase2_acceptance.md](../reports/phase2_acceptance.md)
 - [phase4_benchmark.md](../reports/phase4_benchmark.md)
+- [V2 Phase 3 QA report](../reports/v2_phase3_qa.md)

@@ -471,7 +471,13 @@ class PluginRegistry:
         if not matches:
             return None, attempts
 
-        winner = sorted(matches, key=lambda item: (-item.confidence, item.plugin_id))[0]
+        ranked = sorted(matches, key=lambda item: (-item.confidence, item.plugin_id))
+        winner = ranked[0]
+        if len(ranked) > 1 and math.isclose(winner.confidence, ranked[1].confidence, abs_tol=1e-9):
+            for attempt in ranked:
+                if math.isclose(attempt.confidence, winner.confidence, abs_tol=1e-9):
+                    attempt.failures.append("ambiguous top-confidence match")
+            return None, attempts
         return (
             DetectionResult(
                 plugin_id=winner.plugin_id,

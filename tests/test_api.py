@@ -13,7 +13,7 @@ def test_api_vertical_slice(tmp_path: Path):
 
     health = client.get("/health")
     assert health.status_code == 200
-    assert health.json()["plugins"] == 5
+    assert health.json()["plugins"] == 9
     assert health.json()["phase"] == 5
 
     response = client.post("/api/v1/ingest/paste", json={"payload": read_fixture("allow.log")})

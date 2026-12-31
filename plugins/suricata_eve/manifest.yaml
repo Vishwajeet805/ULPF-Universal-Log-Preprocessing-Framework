@@ -1,0 +1,11 @@
+id: suricata_eve
+version: 1.0.0
+vendor: OISF
+product: Suricata
+format: eve-json-alert
+enabled: true
+parser:
+  file: parser.py
+  function: parse
+detection: detection.yaml
+mappings: mappings.yaml

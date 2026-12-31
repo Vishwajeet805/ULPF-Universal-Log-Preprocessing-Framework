@@ -1,0 +1,1 @@
+LEEF:2.0|Example|Firewall|1.2|101|x5E|devTime=2026-08-26T00:00:00Z^src=192.0.2.10^dst=198.51.100.20^srcPort=53^dstPort=53000^proto=UDP^act=deny

@@ -1,0 +1,1 @@
+<132>Aug 26 00:00:00 edge01 firewall: timestamp=2026-08-26T00:00:00+00:00 src=192.0.2.10 dst=198.51.100.20 spt=53 dpt=53000 proto=UDP action=drop
